@@ -1,0 +1,59 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Kora
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for reporting an issue. Please fill out the environment details below so we can reproduce it cleanly.
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS Version
+      placeholder: e.g. macOS 15.2 Sequoia
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Chip & RAM
+      placeholder: e.g. Apple M3 Pro, 16 GB
+    validations:
+      required: true
+  - type: input
+    id: ollama_version
+    attributes:
+      label: Ollama Version
+      placeholder: e.g. 0.6.x (output of `ollama --version`)
+    validations:
+      required: true
+  - type: input
+    id: active_model
+    attributes:
+      label: Active Model
+      placeholder: e.g. qwen2.5:7b, gemma4:e4b, kora:latest
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Clear steps from launch or clean chat state
+      placeholder: |
+        1. Open Kora.app
+        2. Select model ...
+        3. Trigger ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs
+      description: Paste relevant lines from `~/.kora/kora.log` or Developer Console (strip any private paths/content).
+      render: text

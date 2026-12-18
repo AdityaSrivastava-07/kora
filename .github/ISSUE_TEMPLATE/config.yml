@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation Portal
+    url: https://adityasrivastava-07.github.io/kora/
+    about: Read installation, model setup, tools, voice, and fine-tuning guides.
+  - name: GitHub Discussions
+    url: https://github.com/AdityaSrivastava-07/kora/discussions
+    about: Ask questions and share local model workflows or MCP setups.

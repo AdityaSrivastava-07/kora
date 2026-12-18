@@ -1,0 +1,43 @@
+# Local Databases, Backups & User Runtime Data
+data/kora.db
+data/kora.db-wal
+data/kora.db-shm
+data/*.db
+data/*.backup.*
+data/*.pre-audit.*
+data/training_data.jsonl
+data/training_index.json
+data/mlx-export/
+.kora-rag/
+uploads/
+logs/
+*.log
+
+# Environment Secrets
+.env
+.env.local
+.env.*.local
+
+# Dependencies & Build Outputs
+node_modules/
+dist/
+build/
+release/
+website/dist/
+website/node_modules/
+
+# Native App Archives & Large Model Weights
+*.app/
+*.dmg
+*.zip
+*.gguf
+*.safetensors
+*.bin
+*.onnx
+
+# OS Metadata
+.DS_Store
+Thumbs.db
+
+# TypeScript build cache
+*.tsbuildinfo

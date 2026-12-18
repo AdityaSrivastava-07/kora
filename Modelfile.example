@@ -1,0 +1,16 @@
+# Example Ollama Modelfile for registering your LoRA-tuned Kora GGUF weights.
+# Replace ./kora-q4_k_m.gguf with the quantized GGUF exported from your mlx-lm fusion step.
+FROM ./kora-q4_k_m.gguf
+
+TEMPLATE """{{- if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}{{- range .Messages }}<|im_start|>{{ .Role }}
+{{ .Content }}<|im_end|>
+{{ end }}<|im_start|>assistant
+"""
+
+PARAMETER temperature 0.7
+PARAMETER top_p 0.9
+PARAMETER stop "<|im_end|>"
+
+SYSTEM """You are Kora, a sharp, helpful, and private AI assistant running 100% locally on the user's device. Be clear, direct, and concise. Never refer to yourself as Qwen, OpenAI, or any cloud provider—always identify as Kora."""

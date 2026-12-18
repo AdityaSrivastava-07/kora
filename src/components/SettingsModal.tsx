@@ -1,0 +1,1708 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Database,
+  Download,
+  FolderArchive,
+  FolderOpen,
+  Loader2,
+  Mic,
+  Pencil,
+  Plug,
+  Plus,
+  RefreshCw,
+  Square,
+  Trash2,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react';
+import type {
+  KoraSettings,
+  McpServerView,
+  McpTransportType,
+  MemoryCategory,
+  MemoryItem,
+  TrainingExample,
+  TtsEngine,
+  VoiceStatusResponse,
+} from '../types';
+import type { McpServerInput } from '../hooks/useMcpServers';
+
+export type SettingsTab = 'general' | 'memory' | 'tools' | 'voice' | 'data';
+
+interface SettingsModalProps {
+  open: boolean;
+  initialTab?: SettingsTab;
+  settings: KoraSettings;
+  savedExamples: TrainingExample[];
+  memories: MemoryItem[];
+  mcpServers: McpServerView[];
+  onUpdateSettings: (patch: Partial<KoraSettings>) => void;
+  onResetSystemPrompt: () => void;
+  onRemoveTrainingExample: (messageId: string) => void;
+  onAddMemory: (input: { content: string; category: MemoryCategory }) => Promise<void>;
+  onUpdateMemory: (
+    id: string,
+    patch: Partial<Pick<MemoryItem, 'content' | 'category' | 'enabled'>>
+  ) => Promise<void>;
+  onDeleteMemory: (id: string) => Promise<void>;
+  onCreateMcpServer: (input: McpServerInput) => Promise<McpServerView>;
+  onUpdateMcpServer: (id: string, patch: Partial<McpServerInput>) => Promise<McpServerView>;
+  onDeleteMcpServer: (id: string) => Promise<void>;
+  onReconnectMcpServer: (id: string) => Promise<McpServerView>;
+  onImportJsonBackup: (payload: unknown) => Promise<{
+    importedChats: number;
+    importedMemories: number;
+  }>;
+  onClose: () => void;
+}
+
+const TARGET_EXAMPLES = 200;
+
+const CATEGORY_OPTIONS: { value: MemoryCategory; label: string }[] = [
+  { value: 'project', label: 'Project' },
+  { value: 'stack', label: 'Stack' },
+  { value: 'preference', label: 'Preference' },
+  { value: 'general', label: 'General' },
+];
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function getPromptSnippet(example: TrainingExample): string {
+  const firstUser = example.messages.find((m) => m.role === 'user');
+  const lastUser = [...example.messages].reverse().find((m) => m.role === 'user');
+  const text = (lastUser?.content || firstUser?.content || 'Untitled example')
+    .trim()
+    .replace(/\s+/g, ' ');
+  return text.length > 64 ? `${text.slice(0, 64).trimEnd()}…` : text;
+}
+
+function parseArgsString(raw: string): string[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    } catch {
+      // Fallback to whitespace split
+    }
+  }
+  const args: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (current) {
+        args.push(current);
+        current = '';
+      }
+    } else {
+      current += ch;
+    }
+  }
+  if (current) args.push(current);
+  return args;
+}
+
+function parseEnvLines(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    const val = trimmed.slice(eq + 1).trim();
+    if (key) out[key] = val;
+  }
+  return out;
+}
+
+function formatEnvLines(env: Record<string, string>): string {
+  return Object.entries(env || {})
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n');
+}
+
+export function SettingsModal({
+  open,
+  initialTab = 'general',
+  settings,
+  savedExamples,
+  memories,
+  mcpServers,
+  onUpdateSettings,
+  onResetSystemPrompt,
+  onRemoveTrainingExample,
+  onAddMemory,
+  onUpdateMemory,
+  onDeleteMemory,
+  onCreateMcpServer,
+  onUpdateMcpServer,
+  onDeleteMcpServer,
+  onReconnectMcpServer,
+  onImportJsonBackup,
+  onClose,
+}: SettingsModalProps) {
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [manageOpen, setManageOpen] = useState(false);
+
+  // Memory add/edit states
+  const [newMemoryText, setNewMemoryText] = useState('');
+  const [newMemoryCategory, setNewMemoryCategory] = useState<MemoryCategory>('general');
+  const [editingMemId, setEditingMemId] = useState<string | null>(null);
+  const [editingMemText, setEditingMemText] = useState('');
+
+  // DB size & import status
+  const [dbSizeBytes, setDbSizeBytes] = useState<number | null>(null);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Tools & MCP states
+  const [notesStats, setNotesStats] = useState<{
+    valid: boolean;
+    count: number;
+    error?: string;
+  } | null>(null);
+  const [browsingNotes, setBrowsingNotes] = useState(false);
+  const [macPermStatus, setMacPermStatus] = useState<{
+    ok: boolean;
+    calendar?: { ok: boolean; message: string };
+    reminders?: { ok: boolean; message: string };
+  } | null>(null);
+  const [testingMacPerm, setTestingMacPerm] = useState(false);
+  const [webTestStatus, setWebTestStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [testingWeb, setTestingWeb] = useState(false);
+
+  const [mcpFormOpen, setMcpFormOpen] = useState(false);
+  const [editingMcpId, setEditingMcpId] = useState<string | null>(null);
+  const [mcpName, setMcpName] = useState('');
+  const [mcpTransport, setMcpTransport] = useState<McpTransportType>('stdio');
+  const [mcpCommand, setMcpCommand] = useState('');
+  const [mcpArgsText, setMcpArgsText] = useState('');
+  const [mcpEnvText, setMcpEnvText] = useState('');
+  const [mcpUrl, setMcpUrl] = useState('');
+  const [mcpAskBeforeRunning, setMcpAskBeforeRunning] = useState(false);
+  const [mcpEnabled, setMcpEnabled] = useState(true);
+  const [mcpError, setMcpError] = useState<string | null>(null);
+  const [mcpSaving, setMcpSaving] = useState(false);
+  const [expandedMcpTools, setExpandedMcpTools] = useState<Set<string>>(new Set());
+
+  // Voice settings state
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatusResponse | null>(null);
+  const [loadingVoiceStatus, setLoadingVoiceStatus] = useState(false);
+  const [initializingKokoro, setInitializingKokoro] = useState(false);
+  const [kokoroMsg, setKokoroMsg] = useState<string | null>(null);
+  const [testingVoice, setTestingVoice] = useState(false);
+  const testAudioRef = useRef<HTMLAudioElement | null>(null);
+  const testUrlRef = useRef<string | null>(null);
+
+  const fetchVoiceStatus = () => {
+    setLoadingVoiceStatus(true);
+    void fetch('/api/voice/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: VoiceStatusResponse | null) => {
+        if (d) setVoiceStatus(d);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingVoiceStatus(false));
+  };
+
+  useEffect(() => {
+    if (open) {
+      setActiveTab(initialTab);
+    } else {
+      if (testAudioRef.current) {
+        testAudioRef.current.pause();
+        testAudioRef.current = null;
+      }
+      if (testUrlRef.current) {
+        URL.revokeObjectURL(testUrlRef.current);
+        testUrlRef.current = null;
+      }
+      setTestingVoice(false);
+      setKokoroMsg(null);
+    }
+  }, [open, initialTab]);
+
+  useEffect(() => {
+    if (open && activeTab === 'voice') {
+      fetchVoiceStatus();
+    }
+  }, [open, activeTab, settings.voiceSttModelPath]);
+
+  useEffect(() => {
+    if (!open || activeTab !== 'tools') return;
+    const folder = settings.notesFolderPath.trim();
+    if (!folder) {
+      setNotesStats(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void fetch(`/api/tools/notes/stats?path=${encodeURIComponent(folder)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { valid: boolean; count: number; error?: string } | null) => {
+          if (d) setNotesStats(d);
+        })
+        .catch(() => {});
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [open, activeTab, settings.notesFolderPath]);
+
+  useEffect(() => {
+    if (!open) {
+      setManageOpen(false);
+      setEditingMemId(null);
+      setImportStatus(null);
+      setMcpError(null);
+      return;
+    }
+
+    void fetch('/api/backup/info')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { dbSizeBytes?: number } | null) => {
+        if (d && typeof d.dbSizeBytes === 'number') {
+          setDbSizeBytes(d.dbSizeBytes);
+        }
+      })
+      .catch(() => {});
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const count = savedExamples.length;
+  const progressPct = Math.min(100, (count / TARGET_EXAMPLES) * 100);
+  const orderedExamples = [...savedExamples].reverse();
+
+  const handleAddMemorySubmit = async () => {
+    const trimmed = newMemoryText.trim();
+    if (!trimmed) return;
+    setNewMemoryText('');
+    await onAddMemory({ content: trimmed, category: newMemoryCategory });
+  };
+
+  const handleCommitMemoryEdit = async (id: string) => {
+    const trimmed = editingMemText.trim();
+    setEditingMemId(null);
+    if (!trimmed) return;
+    await onUpdateMemory(id, { content: trimmed });
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onClick={onClose}
+    >
+      <div
+        className="settings-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="settings-modal-header">
+          <h2 id="settings-modal-title" className="settings-modal-title">
+            Settings
+          </h2>
+          <button
+            type="button"
+            className="icon-btn settings-close-btn"
+            onClick={onClose}
+            aria-label="Close settings"
+            title="Close"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="settings-tabs" role="tablist" aria-label="Settings sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'general'}
+            className={`settings-tab-btn ${activeTab === 'general' ? 'active' : ''}`}
+            onClick={() => setActiveTab('general')}
+          >
+            General
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'memory'}
+            className={`settings-tab-btn ${activeTab === 'memory' ? 'active' : ''}`}
+            onClick={() => setActiveTab('memory')}
+          >
+            Memory ({memories.filter((m) => m.enabled).length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'tools'}
+            className={`settings-tab-btn ${activeTab === 'tools' ? 'active' : ''}`}
+            onClick={() => setActiveTab('tools')}
+          >
+            Tools &amp; MCP
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'voice'}
+            className={`settings-tab-btn ${activeTab === 'voice' ? 'active' : ''}`}
+            onClick={() => setActiveTab('voice')}
+          >
+            Voice
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'data'}
+            className={`settings-tab-btn ${activeTab === 'data' ? 'active' : ''}`}
+            onClick={() => setActiveTab('data')}
+          >
+            Data &amp; Training
+          </button>
+        </div>
+
+        <div className="settings-modal-body">
+          {activeTab === 'general' && (
+            <>
+              <div className="settings-field">
+                <div className="settings-field-header">
+                  <label htmlFor="system-prompt-input" className="settings-label">
+                    System Prompt
+                  </label>
+                  <button
+                    type="button"
+                    className="settings-reset-link"
+                    onClick={onResetSystemPrompt}
+                  >
+                    Reset to default
+                  </button>
+                </div>
+                <textarea
+                  id="system-prompt-input"
+                  className="settings-textarea"
+                  rows={4}
+                  value={settings.systemPrompt}
+                  onChange={(e) => onUpdateSettings({ systemPrompt: e.target.value })}
+                  placeholder="Enter custom instructions for Kora..."
+                />
+              </div>
+
+              <div className="settings-field">
+                <div className="settings-field-header">
+                  <label htmlFor="temperature-slider" className="settings-label">
+                    Creativity (Temperature)
+                  </label>
+                  <span className="settings-value-badge">
+                    {settings.temperature.toFixed(1)}
+                  </span>
+                </div>
+                <input
+                  id="temperature-slider"
+                  type="range"
+                  min={0}
+                  max={1.2}
+                  step={0.1}
+                  value={settings.temperature}
+                  onChange={(e) =>
+                    onUpdateSettings({ temperature: parseFloat(e.target.value) })
+                  }
+                  className="settings-slider"
+                />
+                <div className="settings-slider-scale">
+                  <span>0.0 (Focused)</span>
+                  <span>0.7</span>
+                  <span>1.2 (Creative)</span>
+                </div>
+              </div>
+
+              <div className="settings-toggle-row">
+                <div className="settings-toggle-info">
+                  <span className="settings-label" id="auto-title-label">
+                    Auto-generate chat titles
+                  </span>
+                  <span className="settings-helper">
+                    Automatically summarize new chats after the first reply
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.autoGenerateTitles}
+                  aria-labelledby="auto-title-label"
+                  className={`settings-switch ${settings.autoGenerateTitles ? 'on' : ''}`}
+                  onClick={() =>
+                    onUpdateSettings({
+                      autoGenerateTitles: !settings.autoGenerateTitles,
+                    })
+                  }
+                >
+                  <span className="settings-switch-thumb" />
+                </button>
+              </div>
+            </>
+          )}
+
+          {activeTab === 'memory' && (
+            <div className="memory-section">
+              <div className="settings-toggle-row">
+                <div className="settings-toggle-info">
+                  <span className="settings-label" id="auto-memory-label">
+                    Auto-save memories from conversations
+                  </span>
+                  <span className="settings-helper">
+                    Quietly remember durable project, stack, and preference facts across chats
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.autoMemoryEnabled}
+                  aria-labelledby="auto-memory-label"
+                  className={`settings-switch ${settings.autoMemoryEnabled ? 'on' : ''}`}
+                  onClick={() =>
+                    onUpdateSettings({
+                      autoMemoryEnabled: !settings.autoMemoryEnabled,
+                    })
+                  }
+                >
+                  <span className="settings-switch-thumb" />
+                </button>
+              </div>
+
+              <div className="memory-add-row">
+                <select
+                  className="memory-category-select"
+                  value={newMemoryCategory}
+                  onChange={(e) => setNewMemoryCategory(e.target.value as MemoryCategory)}
+                  aria-label="Memory category"
+                >
+                  {CATEGORY_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  className="memory-add-input"
+                  placeholder="Add a memory (e.g. Prefers TypeScript and SQLite)"
+                  value={newMemoryText}
+                  onChange={(e) => setNewMemoryText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleAddMemorySubmit();
+                    }
+                  }}
+                  aria-label="New memory content"
+                />
+                <button
+                  type="button"
+                  className="training-btn"
+                  onClick={() => {
+                    void handleAddMemorySubmit();
+                  }}
+                  disabled={!newMemoryText.trim()}
+                >
+                  <Plus size={14} />
+                  <span>Add</span>
+                </button>
+              </div>
+
+              <div className="memory-list" role="list">
+                {memories.length === 0 ? (
+                  <div className="training-saved-empty">
+                    No saved memories yet. Add one above or chat with auto-save enabled.
+                  </div>
+                ) : (
+                  memories.map((mem) => {
+                    const isEditing = editingMemId === mem.id;
+                    return (
+                      <div key={mem.id} role="listitem" className="memory-item">
+                        <div className="memory-item-main">
+                          <span className={`memory-cat-badge ${mem.category}`}>
+                            {mem.category}
+                          </span>
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              className="recent-rename-input"
+                              value={editingMemText}
+                              onChange={(e) => setEditingMemText(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleCommitMemoryEdit(mem.id);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  setEditingMemId(null);
+                                }
+                              }}
+                              autoFocus
+                              aria-label="Edit memory"
+                            />
+                          ) : (
+                            <span
+                              className={`memory-item-text ${
+                                !mem.enabled ? 'muted' : ''
+                              }`}
+                            >
+                              {mem.content}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="memory-item-actions">
+                          {isEditing ? (
+                            <button
+                              type="button"
+                              className="recent-action-btn"
+                              onClick={() => {
+                                void handleCommitMemoryEdit(mem.id);
+                              }}
+                              title="Save memory"
+                              aria-label="Save memory"
+                            >
+                              <Check size={14} />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="recent-action-btn"
+                              onClick={() => {
+                                setEditingMemId(mem.id);
+                                setEditingMemText(mem.content);
+                              }}
+                              title="Edit memory"
+                              aria-label="Edit memory"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={mem.enabled}
+                            className={`settings-switch mini ${mem.enabled ? 'on' : ''}`}
+                            onClick={() => {
+                              void onUpdateMemory(mem.id, { enabled: !mem.enabled });
+                            }}
+                            title={mem.enabled ? 'Disable memory' : 'Enable memory'}
+                            aria-label={mem.enabled ? 'Disable memory' : 'Enable memory'}
+                          >
+                            <span className="settings-switch-thumb" />
+                          </button>
+
+                          <button
+                            type="button"
+                            className="recent-action-btn delete"
+                            onClick={() => {
+                              void onDeleteMemory(mem.id);
+                            }}
+                            title="Delete memory"
+                            aria-label="Delete memory"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'tools' && (
+            <div className="tools-settings-section">
+              <div className="tools-settings-card">
+                <div className="settings-field-header">
+                  <span className="settings-label">Notes Folder (Read-only)</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.toolsNotesEnabled && Boolean(settings.notesFolderPath.trim())}
+                    aria-label="Enable local notes search"
+                    className={`settings-switch mini ${
+                      settings.toolsNotesEnabled && settings.notesFolderPath.trim() ? 'on' : ''
+                    }`}
+                    onClick={() =>
+                      onUpdateSettings({
+                        toolsNotesEnabled: !settings.toolsNotesEnabled,
+                      })
+                    }
+                  >
+                    <span className="settings-switch-thumb" />
+                  </button>
+                </div>
+                <div className="tools-input-row">
+                  <input
+                    type="text"
+                    className="tools-text-input"
+                    value={settings.notesFolderPath}
+                    onChange={(e) => {
+                      const nextPath = e.target.value;
+                      onUpdateSettings({
+                        notesFolderPath: nextPath,
+                        ...(nextPath.trim() ? { toolsNotesEnabled: true } : {}),
+                      });
+                    }}
+                    placeholder="/Users/you/Documents/Notes"
+                    aria-label="Notes folder path"
+                  />
+                  <button
+                    type="button"
+                    className="training-btn secondary"
+                    disabled={browsingNotes}
+                    onClick={async () => {
+                      setBrowsingNotes(true);
+                      try {
+                        const res = await fetch('/api/tools/notes/browse', { method: 'POST' });
+                        const data = (await res.json()) as {
+                          canceled?: boolean;
+                          path?: string;
+                          valid?: boolean;
+                          count?: number;
+                          error?: string;
+                        };
+                        if (!data.canceled && data.path) {
+                          onUpdateSettings({
+                            notesFolderPath: data.path,
+                            toolsNotesEnabled: true,
+                          });
+                          setNotesStats({
+                            valid: data.valid ?? true,
+                            count: data.count ?? 0,
+                            error: data.error,
+                          });
+                        } else if (data.error) {
+                          setNotesStats({ valid: false, count: 0, error: data.error });
+                        }
+                      } catch {
+                        // Ignore browse errors
+                      } finally {
+                        setBrowsingNotes(false);
+                      }
+                    }}
+                  >
+                    <FolderOpen size={14} />
+                    <span>{browsingNotes ? 'Choosing…' : 'Browse'}</span>
+                  </button>
+                </div>
+                <div className="settings-helper">
+                  {notesStats
+                    ? notesStats.valid
+                      ? `${notesStats.count} note file(s) indexed (.md, .txt, .csv, .json)`
+                      : notesStats.error
+                    : 'Allowlisted read-only access for search_notes and read_note.'}
+                </div>
+              </div>
+
+              <div className="tools-settings-card">
+                <div className="settings-toggle-row">
+                  <div className="settings-toggle-info">
+                    <span className="settings-label" id="cal-tools-label">
+                      Calendar &amp; Reminders (macOS)
+                    </span>
+                    <span className="settings-helper">
+                      Read-only Apple Events access (off by default)
+                    </span>
+                  </div>
+                  <div className="tools-inline-controls">
+                    <button
+                      type="button"
+                      className="training-btn secondary"
+                      disabled={testingMacPerm}
+                      onClick={async () => {
+                        setTestingMacPerm(true);
+                        try {
+                          const res = await fetch('/api/tools/macos/test', {
+                            method: 'POST',
+                          });
+                          const data = await res.json();
+                          setMacPermStatus(data);
+                        } catch {
+                          setMacPermStatus({
+                            ok: false,
+                            calendar: { ok: false, message: 'Permission test failed.' },
+                          });
+                        } finally {
+                          setTestingMacPerm(false);
+                        }
+                      }}
+                    >
+                      {testingMacPerm ? 'Testing…' : 'Test Permissions'}
+                    </button>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.toolsCalendarEnabled}
+                      aria-labelledby="cal-tools-label"
+                      className={`settings-switch mini ${
+                        settings.toolsCalendarEnabled ? 'on' : ''
+                      }`}
+                      onClick={() =>
+                        onUpdateSettings({
+                          toolsCalendarEnabled: !settings.toolsCalendarEnabled,
+                        })
+                      }
+                    >
+                      <span className="settings-switch-thumb" />
+                    </button>
+                  </div>
+                </div>
+                {macPermStatus && (
+                  <div className={`tools-status-msg ${macPermStatus.ok ? 'ok' : 'err'}`}>
+                    {macPermStatus.calendar && (
+                      <div>Calendar: {macPermStatus.calendar.message}</div>
+                    )}
+                    {macPermStatus.reminders && (
+                      <div>Reminders: {macPermStatus.reminders.message}</div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="tools-settings-card">
+                <div className="settings-field-header">
+                  <span className="settings-label">Web Search (Local SearXNG)</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.toolsWebSearchEnabled}
+                    aria-label="Enable Web Search via SearXNG"
+                    className={`settings-switch mini ${
+                      settings.toolsWebSearchEnabled ? 'on' : ''
+                    }`}
+                    onClick={() =>
+                      onUpdateSettings({
+                        toolsWebSearchEnabled: !settings.toolsWebSearchEnabled,
+                      })
+                    }
+                  >
+                    <span className="settings-switch-thumb" />
+                  </button>
+                </div>
+                <div className="tools-input-row">
+                  <input
+                    type="url"
+                    className="tools-text-input"
+                    value={settings.searxngUrl}
+                    onChange={(e) => {
+                      setWebTestStatus(null);
+                      onUpdateSettings({ searxngUrl: e.target.value });
+                    }}
+                    placeholder="http://localhost:8080"
+                    aria-label="SearXNG base URL"
+                  />
+                  <button
+                    type="button"
+                    className="training-btn secondary"
+                    disabled={testingWeb}
+                    onClick={async () => {
+                      setTestingWeb(true);
+                      try {
+                        const res = await fetch('/api/tools/websearch/test', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ searxngUrl: settings.searxngUrl }),
+                        });
+                        const data = (await res.json()) as { ok: boolean; message: string };
+                        setWebTestStatus(data);
+                      } catch {
+                        setWebTestStatus({
+                          ok: false,
+                          message: 'Unable to reach SearXNG.',
+                        });
+                      } finally {
+                        setTestingWeb(false);
+                      }
+                    }}
+                  >
+                    {testingWeb ? 'Testing…' : 'Test Connection'}
+                  </button>
+                </div>
+                {webTestStatus ? (
+                  <div className={`tools-status-msg ${webTestStatus.ok ? 'ok' : 'err'}`}>
+                    {webTestStatus.message}
+                  </div>
+                ) : (
+                  <div className="settings-helper">
+                    Off by default. Requires <code>json</code> enabled under{' '}
+                    <code>search.formats</code> in SearXNG <code>settings.yml</code>.
+                  </div>
+                )}
+              </div>
+
+              <div className="tools-settings-card">
+                <div className="settings-field-header">
+                  <span className="settings-label">
+                    <Plug size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+                    MCP Servers ({mcpServers.length})
+                  </span>
+                  <button
+                    type="button"
+                    className="training-btn"
+                    onClick={() => {
+                      setEditingMcpId(null);
+                      setMcpName('');
+                      setMcpTransport('stdio');
+                      setMcpCommand('');
+                      setMcpArgsText('');
+                      setMcpEnvText('');
+                      setMcpUrl('');
+                      setMcpAskBeforeRunning(false);
+                      setMcpEnabled(true);
+                      setMcpError(null);
+                      setMcpFormOpen(true);
+                    }}
+                  >
+                    <Plus size={14} />
+                    <span>Add Server</span>
+                  </button>
+                </div>
+
+                {mcpFormOpen && (
+                  <div className="mcp-form-box">
+                    <div className="mcp-form-grid">
+                      <label className="mcp-field-label">
+                        <span>Name</span>
+                        <input
+                          type="text"
+                          className="tools-text-input"
+                          value={mcpName}
+                          onChange={(e) => setMcpName(e.target.value)}
+                          placeholder="Filesystem / Git / Local Docs"
+                        />
+                      </label>
+                      <label className="mcp-field-label">
+                        <span>Transport</span>
+                        <select
+                          className="tools-text-input"
+                          value={mcpTransport}
+                          onChange={(e) =>
+                            setMcpTransport(e.target.value as McpTransportType)
+                          }
+                        >
+                          <option value="stdio">stdio (local process)</option>
+                          <option value="http">http (Streamable HTTP)</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    {mcpTransport === 'stdio' ? (
+                      <>
+                        <label className="mcp-field-label">
+                          <span>Command</span>
+                          <input
+                            type="text"
+                            className="tools-text-input"
+                            value={mcpCommand}
+                            onChange={(e) => setMcpCommand(e.target.value)}
+                            placeholder="npx"
+                          />
+                        </label>
+                        <label className="mcp-field-label">
+                          <span>Arguments</span>
+                          <input
+                            type="text"
+                            className="tools-text-input"
+                            value={mcpArgsText}
+                            onChange={(e) => setMcpArgsText(e.target.value)}
+                            placeholder="-y @modelcontextprotocol/server-filesystem /Users/you/Notes"
+                          />
+                        </label>
+                        <label className="mcp-field-label">
+                          <span>Environment (optional KEY=VALUE lines)</span>
+                          <textarea
+                            className="settings-textarea"
+                            rows={2}
+                            value={mcpEnvText}
+                            onChange={(e) => setMcpEnvText(e.target.value)}
+                            placeholder="NODE_ENV=production"
+                          />
+                        </label>
+                      </>
+                    ) : (
+                      <label className="mcp-field-label">
+                        <span>Server URL</span>
+                        <input
+                          type="url"
+                          className="tools-text-input"
+                          value={mcpUrl}
+                          onChange={(e) => setMcpUrl(e.target.value)}
+                          placeholder="http://localhost:8000/mcp"
+                        />
+                      </label>
+                    )}
+
+                    <div className="mcp-form-checks">
+                      <label className="mcp-check-label">
+                        <input
+                          type="checkbox"
+                          checked={mcpAskBeforeRunning}
+                          onChange={(e) => setMcpAskBeforeRunning(e.target.checked)}
+                        />
+                        <span>Ask before running tools from this server</span>
+                      </label>
+                      <label className="mcp-check-label">
+                        <input
+                          type="checkbox"
+                          checked={mcpEnabled}
+                          onChange={(e) => setMcpEnabled(e.target.checked)}
+                        />
+                        <span>Enable and connect now</span>
+                      </label>
+                    </div>
+
+                    {mcpError && (
+                      <div className="tools-status-msg err">{mcpError}</div>
+                    )}
+
+                    <div className="mcp-form-actions">
+                      <button
+                        type="button"
+                        className="training-btn secondary"
+                        onClick={() => {
+                          setMcpFormOpen(false);
+                          setEditingMcpId(null);
+                          setMcpError(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="training-btn"
+                        disabled={mcpSaving}
+                        onClick={async () => {
+                          setMcpSaving(true);
+                          setMcpError(null);
+                          try {
+                            const payload: McpServerInput = {
+                              name: mcpName.trim(),
+                              transport: mcpTransport,
+                              command: mcpCommand.trim(),
+                              args: parseArgsString(mcpArgsText),
+                              env: parseEnvLines(mcpEnvText),
+                              url: mcpUrl.trim(),
+                              askBeforeRunning: mcpAskBeforeRunning,
+                              enabled: mcpEnabled,
+                            };
+                            if (editingMcpId) {
+                              await onUpdateMcpServer(editingMcpId, payload);
+                            } else {
+                              await onCreateMcpServer(payload);
+                            }
+                            setMcpFormOpen(false);
+                            setEditingMcpId(null);
+                          } catch (err) {
+                            setMcpError(
+                              err instanceof Error ? err.message : 'Failed to save MCP server.'
+                            );
+                          } finally {
+                            setMcpSaving(false);
+                          }
+                        }}
+                      >
+                        {mcpSaving ? 'Saving…' : editingMcpId ? 'Save Changes' : 'Add & Connect'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {mcpServers.length === 0 ? (
+                  <div className="training-saved-empty">
+                    No MCP servers configured yet. Click &quot;Add Server&quot; to connect a local stdio or HTTP MCP server.
+                  </div>
+                ) : (
+                  <div className="mcp-server-list">
+                    {mcpServers.map((srv) => {
+                      const toolsOpen = expandedMcpTools.has(srv.id);
+                      return (
+                        <div key={srv.id} className="mcp-server-card">
+                          <div className="mcp-server-top">
+                            <div className="mcp-server-info">
+                              <div className="mcp-server-title-row">
+                                <span
+                                  className={`mcp-status-dot ${
+                                    !srv.enabled
+                                      ? 'off'
+                                      : srv.status === 'connected'
+                                      ? 'connected'
+                                      : srv.status === 'connecting'
+                                      ? 'connecting'
+                                      : 'error'
+                                  }`}
+                                />
+                                <span className="mcp-server-name">{srv.name}</span>
+                                <span className="mcp-transport-badge">
+                                  {srv.transport}
+                                </span>
+                                <span className="mcp-tool-count">
+                                  {srv.toolCount} tool{srv.toolCount === 1 ? '' : 's'}
+                                </span>
+                              </div>
+                              <div className="mcp-server-sub">
+                                {srv.transport === 'http'
+                                  ? srv.url
+                                  : [srv.command, ...(srv.args || [])].join(' ')}
+                              </div>
+                              {srv.error && (
+                                <div className="tools-status-msg err">{srv.error}</div>
+                              )}
+                            </div>
+
+                            <div className="mcp-server-actions">
+                              <button
+                                type="button"
+                                className={`mcp-ask-pill ${
+                                  srv.askBeforeRunning ? 'active' : ''
+                                }`}
+                                title="Require approval before running tools on this server"
+                                onClick={() => {
+                                  void onUpdateMcpServer(srv.id, {
+                                    askBeforeRunning: !srv.askBeforeRunning,
+                                  });
+                                }}
+                              >
+                                Ask
+                              </button>
+                              <button
+                                type="button"
+                                className="recent-action-btn"
+                                title="Reconnect MCP server"
+                                aria-label={`Reconnect ${srv.name}`}
+                                onClick={() => {
+                                  void onReconnectMcpServer(srv.id);
+                                }}
+                              >
+                                <RefreshCw size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className="recent-action-btn"
+                                title="Edit MCP server"
+                                aria-label={`Edit ${srv.name}`}
+                                onClick={() => {
+                                  setEditingMcpId(srv.id);
+                                  setMcpName(srv.name);
+                                  setMcpTransport(srv.transport);
+                                  setMcpCommand(srv.command);
+                                  setMcpArgsText((srv.args || []).join(' '));
+                                  setMcpEnvText(formatEnvLines(srv.env || {}));
+                                  setMcpUrl(srv.url);
+                                  setMcpAskBeforeRunning(srv.askBeforeRunning);
+                                  setMcpEnabled(srv.enabled);
+                                  setMcpError(null);
+                                  setMcpFormOpen(true);
+                                }}
+                              >
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={srv.enabled}
+                                aria-label={`Enable ${srv.name}`}
+                                className={`settings-switch mini ${srv.enabled ? 'on' : ''}`}
+                                onClick={() => {
+                                  void onUpdateMcpServer(srv.id, {
+                                    enabled: !srv.enabled,
+                                  });
+                                }}
+                              >
+                                <span className="settings-switch-thumb" />
+                              </button>
+                              <button
+                                type="button"
+                                className="recent-action-btn delete"
+                                title="Delete MCP server"
+                                aria-label={`Delete ${srv.name}`}
+                                onClick={() => {
+                                  void onDeleteMcpServer(srv.id);
+                                }}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {srv.tools.length > 0 && (
+                            <div className="mcp-tools-collapse">
+                              <button
+                                type="button"
+                                className="mcp-tools-toggle"
+                                onClick={() => {
+                                  setExpandedMcpTools((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(srv.id)) next.delete(srv.id);
+                                    else next.add(srv.id);
+                                    return next;
+                                  });
+                                }}
+                              >
+                                <span>Discovered tools ({srv.tools.length})</span>
+                                {toolsOpen ? (
+                                  <ChevronUp size={13} />
+                                ) : (
+                                  <ChevronDown size={13} />
+                                )}
+                              </button>
+                              {toolsOpen && (
+                                <div className="mcp-discovered-list">
+                                  {srv.tools.map((t) => {
+                                    const askTool = (srv.askTools || []).includes(t.name);
+                                    return (
+                                      <div key={t.namespacedName} className="mcp-discovered-item">
+                                        <div className="mcp-discovered-meta">
+                                          <code className="mcp-discovered-name">{t.name}</code>
+                                          {t.description && (
+                                            <span className="mcp-discovered-desc">
+                                              {t.description}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <button
+                                          type="button"
+                                          className={`mcp-ask-pill small ${
+                                            srv.askBeforeRunning || askTool ? 'active' : ''
+                                          }`}
+                                          disabled={srv.askBeforeRunning}
+                                          title={
+                                            srv.askBeforeRunning
+                                              ? 'Server-wide approval enabled'
+                                              : 'Require approval before calling this tool'
+                                          }
+                                          onClick={() => {
+                                            const current = srv.askTools || [];
+                                            const next = askTool
+                                              ? current.filter((n) => n !== t.name)
+                                              : [...current, t.name];
+                                            void onUpdateMcpServer(srv.id, {
+                                              askTools: next,
+                                            });
+                                          }}
+                                        >
+                                          Ask
+                                        </button>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'voice' && (
+            <div className="tools-settings-section">
+              <div className="tools-settings-card">
+                <div className="settings-field-header">
+                  <span className="settings-label">
+                    <Mic size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+                    Speech-to-Text (whisper.cpp)
+                  </span>
+                  <span
+                    className={`voice-pill-badge ${
+                      voiceStatus?.whisper.cliFound ? 'ok' : 'err'
+                    }`}
+                  >
+                    {loadingVoiceStatus && !voiceStatus
+                      ? 'Checking…'
+                      : voiceStatus?.whisper.cliFound
+                      ? 'whisper-cli detected'
+                      : 'whisper-cli missing'}
+                  </span>
+                </div>
+
+                {voiceStatus && !voiceStatus.whisper.cliFound && (
+                  <div className="tools-status-msg err">
+                    Install locally via Homebrew: <code>brew install whisper-cpp</code>
+                  </div>
+                )}
+
+                <label className="mcp-field-label">
+                  <span>STT Model Path</span>
+                  {voiceStatus?.whisper.models && voiceStatus.whisper.models.length > 0 && (
+                    <select
+                      className="tools-text-input"
+                      value={
+                        voiceStatus.whisper.models.some(
+                          (m) =>
+                            m.displayPath === settings.voiceSttModelPath ||
+                            m.path === settings.voiceSttModelPath
+                        )
+                          ? settings.voiceSttModelPath
+                          : '__custom__'
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== '__custom__') {
+                          onUpdateSettings({ voiceSttModelPath: e.target.value });
+                        }
+                      }}
+                    >
+                      {voiceStatus.whisper.models.map((m) => (
+                        <option key={m.path} value={m.displayPath}>
+                          {m.filename} ({(m.sizeBytes / (1024 * 1024)).toFixed(0)} MB)
+                        </option>
+                      ))}
+                      <option value="__custom__">Custom path…</option>
+                    </select>
+                  )}
+                  <input
+                    type="text"
+                    className="tools-text-input"
+                    value={settings.voiceSttModelPath}
+                    onChange={(e) =>
+                      onUpdateSettings({ voiceSttModelPath: e.target.value })
+                    }
+                    placeholder="~/.kora/models/ggml-base.en.bin"
+                    aria-label="Whisper model file path"
+                  />
+                </label>
+
+                <div className="settings-helper">
+                  {voiceStatus?.whisper.modelExists
+                    ? `Model ready (${voiceStatus.whisper.configuredModelPath}).`
+                    : 'Model file not found yet. Place ggml-*.bin models in ~/.kora/models/.'}
+                </div>
+
+                <div className="settings-toggle-row">
+                  <div className="settings-toggle-info">
+                    <span className="settings-label" id="auto-send-voice-label">
+                      Auto-send after dictation
+                    </span>
+                    <span className="settings-helper">
+                      Automatically submit transcribed speech without reviewing first
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.voiceAutoSend}
+                    aria-labelledby="auto-send-voice-label"
+                    className={`settings-switch mini ${settings.voiceAutoSend ? 'on' : ''}`}
+                    onClick={() =>
+                      onUpdateSettings({ voiceAutoSend: !settings.voiceAutoSend })
+                    }
+                  >
+                    <span className="settings-switch-thumb" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="tools-settings-card">
+                <div className="settings-field-header">
+                  <span className="settings-label">
+                    <Volume2 size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+                    Read Aloud (Text-to-Speech)
+                  </span>
+                </div>
+
+                <label className="mcp-field-label">
+                  <span>TTS Engine</span>
+                  <select
+                    className="tools-text-input"
+                    value={settings.voiceTtsEngine}
+                    onChange={(e) => {
+                      const nextEngine = e.target.value as TtsEngine;
+                      onUpdateSettings({
+                        voiceTtsEngine: nextEngine,
+                        voiceTtsVoice: nextEngine === 'kokoro' ? 'af_heart' : '',
+                      });
+                    }}
+                  >
+                    <option value="macos">macOS System Voice (Instant / Zero Download)</option>
+                    <option value="kokoro">Kokoro-82M (Natural Local AI Voice)</option>
+                  </select>
+                </label>
+
+                {settings.voiceTtsEngine === 'kokoro' && (
+                  <div className="kokoro-init-box">
+                    <div className="settings-helper">
+                      First use downloads &amp; caches ~82M weights locally, then runs 100% offline.
+                    </div>
+                    <div className="tools-inline-controls">
+                      <button
+                        type="button"
+                        className="training-btn secondary"
+                        disabled={initializingKokoro || voiceStatus?.tts.kokoro.initialized}
+                        onClick={async () => {
+                          setInitializingKokoro(true);
+                          setKokoroMsg(null);
+                          try {
+                            const res = await fetch('/api/voice/kokoro/init', {
+                              method: 'POST',
+                            });
+                            const data = (await res.json()) as {
+                              initialized?: boolean;
+                              error?: string;
+                            };
+                            if (!res.ok) {
+                              throw new Error(data.error || 'Kokoro initialization failed.');
+                            }
+                            setKokoroMsg('Kokoro-82M weights cached & ready offline.');
+                            fetchVoiceStatus();
+                          } catch (err) {
+                            setKokoroMsg(
+                              err instanceof Error ? err.message : 'Failed to initialize Kokoro.'
+                            );
+                          } finally {
+                            setInitializingKokoro(false);
+                          }
+                        }}
+                      >
+                        {initializingKokoro ? (
+                          <>
+                            <Loader2 size={13} className="spin-icon" />
+                            <span>Loading weights…</span>
+                          </>
+                        ) : voiceStatus?.tts.kokoro.initialized ? (
+                          <>
+                            <Check size={13} />
+                            <span>Kokoro Ready</span>
+                          </>
+                        ) : (
+                          <span>Initialize / Warm Up Kokoro</span>
+                        )}
+                      </button>
+                    </div>
+                    {kokoroMsg && <div className="settings-helper">{kokoroMsg}</div>}
+                  </div>
+                )}
+
+                <label className="mcp-field-label">
+                  <span>Voice</span>
+                  <select
+                    className="tools-text-input"
+                    value={settings.voiceTtsVoice}
+                    onChange={(e) => onUpdateSettings({ voiceTtsVoice: e.target.value })}
+                  >
+                    {settings.voiceTtsEngine === 'kokoro' ? (
+                      (voiceStatus?.tts.kokoro.voices || []).map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} ({v.gender || v.language})
+                        </option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="">System Default macOS Voice</option>
+                        {(voiceStatus?.tts.macVoices || []).map((v) => (
+                          <option key={`${v.name}-${v.locale}`} value={v.name}>
+                            {v.name} ({v.locale})
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                </label>
+
+                <div className="settings-field">
+                  <div className="settings-field-header">
+                    <label htmlFor="voice-speed-slider" className="settings-label">
+                      Speech Speed
+                    </label>
+                    <span className="settings-value-badge">
+                      {settings.voiceTtsSpeed.toFixed(2)}×
+                    </span>
+                  </div>
+                  <input
+                    id="voice-speed-slider"
+                    type="range"
+                    min={0.75}
+                    max={1.5}
+                    step={0.05}
+                    value={settings.voiceTtsSpeed}
+                    onChange={(e) =>
+                      onUpdateSettings({ voiceTtsSpeed: parseFloat(e.target.value) })
+                    }
+                    className="settings-slider"
+                  />
+                  <div className="settings-slider-scale">
+                    <span>0.75×</span>
+                    <span>1.0×</span>
+                    <span>1.5×</span>
+                  </div>
+                </div>
+
+                <div className="tools-inline-controls">
+                  <button
+                    type="button"
+                    className="training-btn secondary"
+                    onClick={async () => {
+                      if (testingVoice && testAudioRef.current) {
+                        testAudioRef.current.pause();
+                        testAudioRef.current = null;
+                        setTestingVoice(false);
+                        return;
+                      }
+                      setTestingVoice(true);
+                      try {
+                        const res = await fetch('/api/voice/speak', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            text: 'Hello, I am Kora running completely offline on your device.',
+                            engine: settings.voiceTtsEngine,
+                            voice: settings.voiceTtsVoice,
+                            speed: settings.voiceTtsSpeed,
+                          }),
+                        });
+                        if (!res.ok) throw new Error('Test voice failed');
+                        const blob = await res.blob();
+                        const url = URL.createObjectURL(blob);
+                        testUrlRef.current = url;
+                        const audio = new Audio(url);
+                        testAudioRef.current = audio;
+                        audio.onended = () => {
+                          setTestingVoice(false);
+                          if (testUrlRef.current) {
+                            URL.revokeObjectURL(testUrlRef.current);
+                            testUrlRef.current = null;
+                          }
+                        };
+                        await audio.play();
+                      } catch {
+                        setTestingVoice(false);
+                      }
+                    }}
+                  >
+                    {testingVoice ? <Square size={13} /> : <Volume2 size={14} />}
+                    <span>{testingVoice ? 'Stop Test' : 'Test Voice'}</span>
+                  </button>
+                </div>
+
+                <div className="settings-toggle-row">
+                  <div className="settings-toggle-info">
+                    <span className="settings-label" id="auto-read-label">
+                      Auto-read new replies aloud
+                    </span>
+                    <span className="settings-helper">
+                      Automatically speak Kora&apos;s answer when a reply finishes
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.voiceAutoRead}
+                    aria-labelledby="auto-read-label"
+                    className={`settings-switch mini ${settings.voiceAutoRead ? 'on' : ''}`}
+                    onClick={() =>
+                      onUpdateSettings({ voiceAutoRead: !settings.voiceAutoRead })
+                    }
+                  >
+                    <span className="settings-switch-thumb" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'data' && (
+            <>
+              <div className="training-section">
+                <div className="settings-field-header">
+                  <span className="settings-label">LoRA Training Dataset</span>
+                  <span className="training-counter">
+                    {count} / {TARGET_EXAMPLES} examples collected
+                  </span>
+                </div>
+
+                <div className="training-progress-track" aria-hidden="true">
+                  <div
+                    className="training-progress-fill"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+
+                <div className="training-actions-row">
+                  <button
+                    type="button"
+                    className="training-btn secondary"
+                    onClick={() => setManageOpen((prev) => !prev)}
+                    aria-expanded={manageOpen}
+                  >
+                    <span>Manage Saved ({count})</span>
+                    {manageOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
+
+                  <div className="training-download-group">
+                    <a
+                      href="/api/training/download"
+                      download="training_data.jsonl"
+                      className={`training-btn ${count === 0 ? 'disabled' : ''}`}
+                      aria-disabled={count === 0}
+                      onClick={(e) => {
+                        if (count === 0) e.preventDefault();
+                      }}
+                    >
+                      <Download size={14} />
+                      <span>
+                        Download <code>training_data.jsonl</code>
+                      </span>
+                    </a>
+                    <a
+                      href="/api/training/export"
+                      download="kora-lora-split.zip"
+                      className={`training-btn ${count === 0 ? 'disabled' : ''}`}
+                      aria-disabled={count === 0}
+                      onClick={(e) => {
+                        if (count === 0) e.preventDefault();
+                      }}
+                    >
+                      <FolderArchive size={14} />
+                      <span>
+                        Export <code>train</code> / <code>valid</code> Split
+                      </span>
+                    </a>
+                  </div>
+                </div>
+
+                {manageOpen && (
+                  <div className="training-saved-list" role="list">
+                    {orderedExamples.length === 0 ? (
+                      <div className="training-saved-empty">
+                        No saved examples yet. Click the thumbs-up icon under any Kora reply to save it.
+                      </div>
+                    ) : (
+                      orderedExamples.map((item) => (
+                        <div
+                          key={item.messageId}
+                          role="listitem"
+                          className="training-saved-item"
+                        >
+                          <div className="training-saved-meta">
+                            <span className="training-saved-prompt">
+                              {getPromptSnippet(item)}
+                            </span>
+                            <span className="training-saved-model">{item.model}</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="recent-action-btn delete"
+                            onClick={() => onRemoveTrainingExample(item.messageId)}
+                            title="Remove saved example"
+                            aria-label="Remove saved example"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="settings-divider" />
+
+              <div className="training-section">
+                <div className="settings-field-header">
+                  <span className="settings-label">Data &amp; Backups</span>
+                  <span className="training-counter">
+                    <Database size={12} style={{ verticalAlign: '-1px', marginRight: 5 }} />
+                    kora.db{dbSizeBytes !== null ? ` · ${formatBytes(dbSizeBytes)}` : ''}
+                  </span>
+                </div>
+
+                <div className="training-download-group">
+                  <a
+                    href="/api/backup/download"
+                    download="kora-backup.db"
+                    className="training-btn"
+                  >
+                    <Download size={14} />
+                    <span>Download SQLite Backup (.db)</span>
+                  </a>
+                  <a
+                    href="/api/backup/export-json"
+                    download="kora-export.json"
+                    className="training-btn"
+                  >
+                    <Download size={14} />
+                    <span>Export Chats (JSON)</span>
+                  </a>
+                  <input
+                    ref={importInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    className="visually-hidden-input"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      try {
+                        const text = await file.text();
+                        const parsed = JSON.parse(text);
+                        const res = await onImportJsonBackup(parsed);
+                        setImportStatus(
+                          `Imported ${res.importedChats} chat(s) and ${res.importedMemories} memory item(s).`
+                        );
+                      } catch (err) {
+                        setImportStatus(
+                          err instanceof Error ? err.message : 'Failed to import JSON backup.'
+                        );
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="training-btn secondary"
+                    onClick={() => importInputRef.current?.click()}
+                  >
+                    <Upload size={14} />
+                    <span>Import JSON</span>
+                  </button>
+                </div>
+
+                {importStatus && (
+                  <div className="settings-helper">{importStatus}</div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
