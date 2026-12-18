@@ -39,5 +39,6 @@ website/node_modules/
 .DS_Store
 Thumbs.db
 
-# TypeScript build cache
+# TypeScript build cache & Hosting link metadata
 *.tsbuildinfo
+.vercel/
