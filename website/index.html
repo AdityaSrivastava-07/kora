@@ -9,6 +9,16 @@
       content="Kora is an open-source, offline-first AI workbench for macOS powered by Ollama, SQLite Hybrid RAG, Live Artifact Canvas, MCP v2, and local whisper.cpp voice."
     />
     <link rel="icon" type="image/svg+xml" href="./kora-logo.svg" />
+    <script>
+      (function () {
+        try {
+          var savedTheme = window.localStorage.getItem('kora-site-theme');
+          if (savedTheme === 'light' || savedTheme === 'dark') {
+            document.documentElement.setAttribute('data-theme', savedTheme);
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

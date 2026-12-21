@@ -1,13 +1,41 @@
-import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, Moon, Search, Sun, X } from 'lucide-react';
-import { KoraLogo } from './KoraLogo';
+import { useEffect, useState, type CSSProperties, type MouseEvent } from 'react';
+import { Link, useLocation, useNavigate, type LinkProps } from 'react-router-dom';
+import { Moon, Search, Sun } from 'lucide-react';
 import { useReleaseContext } from '../config/release';
+import { PillNav, type PillNavItem } from './PillNav';
 
 interface NavbarProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onOpenSearch: () => void;
+  navIntroReady?: boolean;
+}
+
+interface RouterLinkProps extends Omit<LinkProps, 'to'> {
+  href?: string;
+}
+
+const NAV_ITEMS: PillNavItem[] = [
+  { label: 'Overview', href: '/' },
+  { label: 'Features', href: '#features' },
+  { label: 'Models', href: '#models' },
+  { label: 'Docs', href: '/docs/overview' },
+  { label: 'Download', href: '/download' },
+];
+
+function RouterLink({ href = '/', children, ...rest }: RouterLinkProps) {
+  if (href.startsWith('#') || href.startsWith('http')) {
+    return (
+      <a href={href} {...rest}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link to={href} {...rest}>
+      {children}
+    </Link>
+  );
 }
 
 function GitHubIcon() {
@@ -18,14 +46,25 @@ function GitHubIcon() {
   );
 }
 
-export function Navbar({ theme, onToggleTheme, onOpenSearch }: NavbarProps) {
-  const [mobileOpen, setMobileOpen] = useState(false);
+export function Navbar({
+  theme,
+  onToggleTheme,
+  onOpenSearch,
+  navIntroReady = true,
+}: NavbarProps) {
+  const [activeSection, setActiveSection] = useState<'features' | 'models' | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const { release, notifyDownload } = useReleaseContext();
 
-  const handleSectionLink = (sectionId: string) => {
-    setMobileOpen(false);
+  useEffect(() => {
+    if (location.pathname !== '/') {
+      setActiveSection(null);
+    }
+  }, [location.pathname]);
+
+  const handleSectionLink = (sectionId: 'features' | 'models') => {
+    setActiveSection(sectionId);
     if (location.pathname !== '/') {
       navigate('/');
       window.setTimeout(() => {
@@ -36,48 +75,94 @@ export function Navbar({ theme, onToggleTheme, onOpenSearch }: NavbarProps) {
     }
   };
 
+  const handleItemClick = (
+    item: PillNavItem,
+    _index: number,
+    event: MouseEvent<HTMLElement>
+  ) => {
+    if (item.href === '#features' || item.href === '#models') {
+      event.preventDefault();
+      handleSectionLink(item.href.slice(1) as 'features' | 'models');
+      return;
+    }
+    if (item.href === '/') {
+      setActiveSection(null);
+      if (location.pathname === '/') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+  };
+
+  const handleLogoClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.button !== 0
+    ) {
+      return;
+    }
+    event.preventDefault();
+    try {
+      window.sessionStorage.removeItem('kora_intro_seen');
+    } catch {
+      // Ignore storage errors
+    }
+    window.history.replaceState(null, '', `${import.meta.env.BASE_URL}#/`);
+    window.location.reload();
+  };
+
+  const activeHref = location.pathname.startsWith('/docs')
+    ? '/docs/overview'
+    : location.pathname === '/download'
+      ? '/download'
+      : activeSection
+        ? `#${activeSection}`
+        : '/';
+
+  const darkMonochromeOverrides =
+    theme === 'dark'
+      ? ({
+          '--pn-tile': 'linear-gradient(180deg, #25282e 0%, #181a1e 100%)',
+          '--pn-solid': '#181a1e',
+        } as CSSProperties)
+      : undefined;
+
   return (
     <header className="site-navbar">
       <div className="site-navbar-inner">
-        <Link to="/" className="site-brand" onClick={() => setMobileOpen(false)}>
-          <KoraLogo size={28} isLoading={false} />
-          <span className="site-brand-wordmark">Kora</span>
-        </Link>
-
-        <nav className="site-nav-pills" aria-label="Main navigation">
-          <Link
-            to="/"
-            className={`site-nav-pill ${location.pathname === '/' ? 'active' : ''}`}
-          >
-            Overview
-          </Link>
-          <button
-            type="button"
-            className="site-nav-pill"
-            onClick={() => handleSectionLink('features')}
-          >
-            Features
-          </button>
-          <button
-            type="button"
-            className="site-nav-pill"
-            onClick={() => handleSectionLink('models')}
-          >
-            Models
-          </button>
-          <Link
-            to="/docs/overview"
-            className={`site-nav-pill ${location.pathname.startsWith('/docs') ? 'active' : ''}`}
-          >
-            Docs
-          </Link>
-          <Link
-            to="/download"
-            className={`site-nav-pill ${location.pathname === '/download' ? 'active' : ''}`}
-          >
-            Download
-          </Link>
-        </nav>
+        <div className="site-pill-nav-wrap">
+          <PillNav
+            key={navIntroReady ? 'nav-live' : 'nav-hold'}
+            logo={`${import.meta.env.BASE_URL}kora-mark.svg`}
+            logoAlt="Kora"
+            logoHref="/"
+            onLogoClick={handleLogoClick}
+            items={NAV_ITEMS}
+            activeHref={activeHref}
+            onItemClick={handleItemClick}
+            linkComponent={RouterLink}
+            theme={theme}
+            layout="split"
+            size="md"
+            surface="glass"
+            itemStyle="pill"
+            hoverEffect="fill"
+            indicator="dot"
+            intro={navIntroReady}
+            barColor={
+              theme === 'dark'
+                ? 'rgba(20, 22, 26, 0.88)'
+                : 'rgba(240, 243, 247, 0.92)'
+            }
+            highlightColor={theme === 'dark' ? '#f5f5f7' : '#111315'}
+            highlightTextColor={theme === 'dark' ? '#0b0c0e' : '#ffffff'}
+            textColor={theme === 'dark' ? '#f5f5f7' : '#111315'}
+            style={darkMonochromeOverrides}
+            ariaLabel="Main navigation"
+          />
+        </div>
 
         <div className="site-nav-actions">
           <button
@@ -120,65 +205,8 @@ export function Navbar({ theme, onToggleTheme, onOpenSearch }: NavbarProps) {
           >
             Download
           </a>
-
-          <button
-            type="button"
-            className="site-icon-btn site-mobile-menu-btn"
-            onClick={() => setMobileOpen((prev) => !prev)}
-            aria-label="Toggle navigation menu"
-            aria-expanded={mobileOpen}
-          >
-            {mobileOpen ? <X size={18} /> : <Menu size={18} />}
-          </button>
         </div>
       </div>
-
-      {mobileOpen && (
-        <div className="site-mobile-drawer">
-          <Link to="/" className="site-mobile-link" onClick={() => setMobileOpen(false)}>
-            Overview
-          </Link>
-          <button
-            type="button"
-            className="site-mobile-link"
-            onClick={() => handleSectionLink('features')}
-          >
-            Features
-          </button>
-          <button
-            type="button"
-            className="site-mobile-link"
-            onClick={() => handleSectionLink('models')}
-          >
-            Models
-          </button>
-          <Link
-            to="/docs/overview"
-            className="site-mobile-link"
-            onClick={() => setMobileOpen(false)}
-          >
-            Documentation
-          </Link>
-          <a
-            href={release.dmgUrl}
-            rel="noopener"
-            className="site-mobile-link"
-            onClick={() => {
-              notifyDownload('dmg');
-              setMobileOpen(false);
-            }}
-          >
-            Download {release.tag} (.dmg)
-          </a>
-          <Link
-            to="/download"
-            className="site-mobile-link"
-            onClick={() => setMobileOpen(false)}
-          >
-            Release Notes &amp; Checksums
-          </Link>
-        </div>
-      )}
     </header>
   );
 }

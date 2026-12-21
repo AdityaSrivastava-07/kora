@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { DownloadHelperToast } from './components/DownloadHelperToast';
 import { Footer } from './components/Footer';
+import { IntroLoader, shouldPlayIntroOnMount } from './components/IntroLoader';
 import { Navbar } from './components/Navbar';
 import { SearchModal } from './components/SearchModal';
 import { ReleaseProvider } from './config/release';
@@ -19,6 +20,9 @@ export function App() {
     }
   });
   const [searchOpen, setSearchOpen] = useState(false);
+  const [introPhase, setIntroPhase] = useState<'active' | 'revealing' | 'done'>(() =>
+    shouldPlayIntroOnMount() ? 'active' : 'done'
+  );
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -40,14 +44,26 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const shellPhaseClass =
+    introPhase === 'active'
+      ? 'intro-active'
+      : introPhase === 'revealing'
+        ? 'intro-revealing'
+        : '';
+
   return (
     <HashRouter>
       <ReleaseProvider>
-        <div className="site-shell">
+        <IntroLoader
+          onExitStart={() => setIntroPhase('revealing')}
+          onComplete={() => setIntroPhase('done')}
+        />
+        <div className={`site-shell ${shellPhaseClass}`.trim()}>
           <Navbar
             theme={theme}
             onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
             onOpenSearch={() => setSearchOpen(true)}
+            navIntroReady={introPhase !== 'active'}
           />
           <main className="site-main">
             <Routes>
