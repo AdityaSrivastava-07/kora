@@ -52,6 +52,11 @@ import {
   uploadRagFile,
 } from './utils/ragClient';
 import { resolveArtifactFromMessage } from './utils/artifactPreview';
+import {
+  normalizeTheme,
+  toggleThemeWithPulse,
+  type ResolvedTheme,
+} from './utils/toggleThemeWithPulse';
 
 export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -256,9 +261,22 @@ export function App() {
     [updateSettings]
   );
 
-  const handleToggleTheme = useCallback(() => {
-    updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' });
-  }, [settings.theme, updateSettings]);
+  const handleToggleTheme = useCallback(
+    (buttonEl?: HTMLElement | null) => {
+      const currentTheme = normalizeTheme(settings.theme);
+      const nextTheme: ResolvedTheme = currentTheme === 'dark' ? 'light' : 'dark';
+      toggleThemeWithPulse({
+        buttonEl: buttonEl ?? null,
+        currentTheme,
+        nextTheme,
+        commitTheme: (resolved) => {
+          document.documentElement.setAttribute('data-theme', resolved);
+          updateSettings({ theme: resolved });
+        },
+      });
+    },
+    [settings.theme, updateSettings]
+  );
 
   const buildOllamaMessages = useCallback(
     async (

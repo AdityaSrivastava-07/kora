@@ -6,7 +6,7 @@ import { PillNav, type PillNavItem } from './PillNav';
 
 interface NavbarProps {
   theme: 'dark' | 'light';
-  onToggleTheme: () => void;
+  onToggleTheme: (buttonEl: HTMLElement | null) => void;
   onOpenSearch: () => void;
   navIntroReady?: boolean;
 }
@@ -53,6 +53,7 @@ export function Navbar({
   navIntroReady = true,
 }: NavbarProps) {
   const [activeSection, setActiveSection] = useState<'features' | 'models' | null>(null);
+  const [pulseTick, setPulseTick] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
   const { release, notifyDownload } = useReleaseContext();
@@ -178,12 +179,23 @@ export function Navbar({
 
           <button
             type="button"
-            className="site-icon-btn"
-            onClick={onToggleTheme}
+            className="site-icon-btn site-theme-btn"
+            onClick={(event) => {
+              setPulseTick((t) => t + 1);
+              onToggleTheme(event.currentTarget);
+            }}
             aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
           >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            {pulseTick > 0 && (
+              <span key={pulseTick} className="theme-pulse-ripple" aria-hidden="true" />
+            )}
+            <span
+              key={pulseTick > 0 ? theme : 'initial'}
+              className={`theme-icon-wrap ${pulseTick > 0 ? 'theme-icon-morph' : ''}`.trim()}
+            >
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </span>
           </button>
 
           <a

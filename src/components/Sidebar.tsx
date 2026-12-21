@@ -25,7 +25,7 @@ interface SidebarProps {
   onSelectChat: (chatId: string) => void;
   onRenameChat: (chatId: string, newTitle: string) => void;
   onDeleteChat: (chatId: string) => void;
-  onToggleTheme: () => void;
+  onToggleTheme: (buttonEl?: HTMLElement | null) => void;
   onOpenSettings: () => void;
 }
 
@@ -62,6 +62,8 @@ export function Sidebar({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
+  const [pulseTick, setPulseTick] = useState(0);
+  const themeIconRef = useRef<HTMLSpanElement | null>(null);
 
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -356,12 +358,25 @@ export function Sidebar({
           </button>
           <button
             type="button"
-            className="theme-toggle-btn"
-            onClick={onToggleTheme}
+            className="theme-toggle-btn theme-pulse-trigger"
+            onClick={(e) => {
+              setPulseTick((t) => t + 1);
+              onToggleTheme(themeIconRef.current ?? e.currentTarget);
+            }}
             title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           >
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            <span ref={themeIconRef} className="theme-pulse-icon-ring">
+              {pulseTick > 0 && (
+                <span key={pulseTick} className="theme-pulse-ripple" aria-hidden="true" />
+              )}
+              <span
+                key={pulseTick > 0 ? theme : 'initial'}
+                className={`theme-icon-wrap ${pulseTick > 0 ? 'theme-icon-morph' : ''}`.trim()}
+              >
+                {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+              </span>
+            </span>
             {!collapsed && <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>}
           </button>
         </div>

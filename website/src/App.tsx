@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { DownloadHelperToast } from './components/DownloadHelperToast';
 import { Footer } from './components/Footer';
@@ -9,6 +9,7 @@ import { ReleaseProvider } from './config/release';
 import { DocsPage } from './pages/DocsPage';
 import { DownloadPage } from './pages/DownloadPage';
 import { HomePage } from './pages/HomePage';
+import { toggleThemeWithPulse, type ResolvedTheme } from './utils/toggleThemeWithPulse';
 
 export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -44,6 +45,27 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const handleToggleTheme = useCallback(
+    (buttonEl: HTMLElement | null) => {
+      const nextTheme: ResolvedTheme = theme === 'dark' ? 'light' : 'dark';
+      toggleThemeWithPulse({
+        buttonEl,
+        currentTheme: theme,
+        nextTheme,
+        commitTheme: (resolved) => {
+          document.documentElement.setAttribute('data-theme', resolved);
+          try {
+            window.localStorage.setItem('kora-site-theme', resolved);
+          } catch {
+            // Ignore storage failures
+          }
+          setTheme(resolved);
+        },
+      });
+    },
+    [theme]
+  );
+
   const shellPhaseClass =
     introPhase === 'active'
       ? 'intro-active'
@@ -61,7 +83,7 @@ export function App() {
         <div className={`site-shell ${shellPhaseClass}`.trim()}>
           <Navbar
             theme={theme}
-            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            onToggleTheme={handleToggleTheme}
             onOpenSearch={() => setSearchOpen(true)}
             navIntroReady={introPhase !== 'active'}
           />
