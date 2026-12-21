@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, type LinkProps } from 'react-router-dom';
 import { Moon, Search, Sun } from 'lucide-react';
 import { useReleaseContext } from '../config/release';
@@ -53,10 +53,20 @@ export function Navbar({
   navIntroReady = true,
 }: NavbarProps) {
   const [activeSection, setActiveSection] = useState<'features' | 'models' | null>(null);
-  const [pulseTick, setPulseTick] = useState(0);
+  const [pulsing, setPulsing] = useState(false);
+  const themeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const { release, notifyDownload } = useReleaseContext();
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (location.pathname !== '/') {
@@ -178,22 +188,28 @@ export function Navbar({
           </button>
 
           <button
+            ref={themeBtnRef}
             type="button"
-            className="site-icon-btn site-theme-btn"
+            className="site-icon-btn theme-toggle-pulse"
+            data-pulsing={pulsing ? 'true' : undefined}
             onClick={(event) => {
-              setPulseTick((t) => t + 1);
+              if (pulseTimerRef.current !== null) {
+                window.clearTimeout(pulseTimerRef.current);
+              }
+              setPulsing(false);
+              window.requestAnimationFrame(() => {
+                setPulsing(true);
+              });
+              pulseTimerRef.current = window.setTimeout(() => {
+                setPulsing(false);
+                pulseTimerRef.current = null;
+              }, 560);
               onToggleTheme(event.currentTarget);
             }}
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           >
-            {pulseTick > 0 && (
-              <span key={pulseTick} className="theme-pulse-ripple" aria-hidden="true" />
-            )}
-            <span
-              key={pulseTick > 0 ? theme : 'initial'}
-              className={`theme-icon-wrap ${pulseTick > 0 ? 'theme-icon-morph' : ''}`.trim()}
-            >
+            <span key={theme} className="theme-toggle-icon">
               {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             </span>
           </button>

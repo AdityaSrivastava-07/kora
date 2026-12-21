@@ -62,8 +62,17 @@ export function Sidebar({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
-  const [pulseTick, setPulseTick] = useState(0);
-  const themeIconRef = useRef<HTMLSpanElement | null>(null);
+  const [pulsing, setPulsing] = useState(false);
+  const themeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
+    };
+  }, []);
 
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -357,25 +366,29 @@ export function Sidebar({
             {!collapsed && <span>Settings</span>}
           </button>
           <button
+            ref={themeBtnRef}
             type="button"
-            className="theme-toggle-btn theme-pulse-trigger"
+            className="theme-toggle-btn theme-toggle-pulse"
+            data-pulsing={pulsing ? 'true' : undefined}
             onClick={(e) => {
-              setPulseTick((t) => t + 1);
-              onToggleTheme(themeIconRef.current ?? e.currentTarget);
+              if (pulseTimerRef.current !== null) {
+                window.clearTimeout(pulseTimerRef.current);
+              }
+              setPulsing(false);
+              window.requestAnimationFrame(() => {
+                setPulsing(true);
+              });
+              pulseTimerRef.current = window.setTimeout(() => {
+                setPulsing(false);
+                pulseTimerRef.current = null;
+              }, 560);
+              onToggleTheme(e.currentTarget);
             }}
             title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           >
-            <span ref={themeIconRef} className="theme-pulse-icon-ring">
-              {pulseTick > 0 && (
-                <span key={pulseTick} className="theme-pulse-ripple" aria-hidden="true" />
-              )}
-              <span
-                key={pulseTick > 0 ? theme : 'initial'}
-                className={`theme-icon-wrap ${pulseTick > 0 ? 'theme-icon-morph' : ''}`.trim()}
-              >
-                {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-              </span>
+            <span key={theme} className="theme-toggle-icon">
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </span>
             {!collapsed && <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>}
           </button>

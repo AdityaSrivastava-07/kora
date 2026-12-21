@@ -1940,105 +1940,132 @@ button {
 }
 
 /* Directional Theme Pulse (View Transitions + Ambient Halo + Icon Morph) */
-.theme-pulse-switching *,
-.theme-pulse-switching *::before,
-.theme-pulse-switching *::after {
-  transition-duration: 0s !important;
-}
-
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
 
-[data-theme-transition='expand']::view-transition-old(root) {
+/* Light -> Dark: new dark layer expands over old light layer */
+html[data-theme-transition='expand']::view-transition-old(root) {
   z-index: 1;
 }
-
-[data-theme-transition='expand']::view-transition-new(root) {
+html[data-theme-transition='expand']::view-transition-new(root) {
   z-index: 9999;
 }
 
-[data-theme-transition='shrink']::view-transition-old(root) {
+/* Dark -> Light: old dark layer shrinks back into toggle over new light layer */
+html[data-theme-transition='shrink']::view-transition-old(root) {
   z-index: 9999;
 }
-
-[data-theme-transition='shrink']::view-transition-new(root) {
+html[data-theme-transition='shrink']::view-transition-new(root) {
   z-index: 1;
 }
 
-@keyframes koraThemeHalo {
-  0%,
-  100% {
-    opacity: 0;
-    transform: scale(0.9);
-  }
-  50% {
-    opacity: 0.35;
-    transform: scale(1.16);
-  }
+/* Prevent mid-fade color snapshots during theme capture */
+html.theme-pulse-switching *,
+html.theme-pulse-switching *::before,
+html.theme-pulse-switching *::after {
+  transition: none !important;
 }
 
-@keyframes koraThemeClickRipple {
-  0% {
-    opacity: 0.55;
-    transform: scale(0.85);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.75);
-  }
-}
-
-@keyframes koraThemeIconMorph {
-  0% {
-    opacity: 0;
-    transform: scale(0.62) rotate(-42deg);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) rotate(0deg);
-  }
-}
-
-.site-theme-btn {
+/* Subtle ambient 2.6s breathing halo (even before clicking) */
+.theme-toggle-pulse {
   position: relative;
+  isolation: isolate;
 }
 
-.site-theme-btn::before {
+.theme-toggle-pulse:active {
+  transform: scale(0.95);
+}
+
+.theme-toggle-pulse::before {
   content: '';
   position: absolute;
-  inset: -2px;
-  border-radius: 50%;
-  border: 1px solid var(--border-strong);
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.28);
   pointer-events: none;
-  animation: koraThemeHalo 2.6s ease-in-out infinite;
+  animation: theme-ambient-halo 2.6s ease-in-out infinite;
+  z-index: -1;
 }
 
-.theme-pulse-ripple {
+[data-theme='light'] .theme-toggle-pulse::before {
+  border-color: rgba(17, 18, 20, 0.22);
+}
+
+/* Tactile click-ripple ring */
+.theme-toggle-pulse[data-pulsing='true']::after {
+  content: '';
   position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 1px solid var(--text-primary);
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.5);
   pointer-events: none;
-  animation: koraThemeClickRipple 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: theme-click-ripple 550ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.theme-icon-wrap {
+[data-theme='light'] .theme-toggle-pulse[data-pulsing='true']::after {
+  border-color: rgba(17, 18, 20, 0.38);
+}
+
+/* Pause ambient halo briefly while hovering or firing click ripple */
+.theme-toggle-pulse:hover::before,
+.theme-toggle-pulse[data-pulsing='true']::before {
+  animation-play-state: paused;
+}
+
+@keyframes theme-ambient-halo {
+  0% {
+    transform: scale(1);
+    opacity: 0;
+  }
+  45% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: scale(1.36);
+    opacity: 0;
+  }
+}
+
+@keyframes theme-click-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+@keyframes theme-icon-morph {
+  0% {
+    transform: rotate(-90deg) scale(0.6);
+    opacity: 0.4;
+  }
+  100% {
+    transform: rotate(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+.theme-toggle-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-}
-
-.theme-icon-morph {
-  animation: koraThemeIconMorph 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: theme-icon-morph 380ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .site-theme-btn::before,
-  .theme-pulse-ripple,
-  .theme-icon-morph {
+  .theme-toggle-pulse::before,
+  .theme-toggle-pulse::after,
+  .theme-toggle-icon {
     animation: none !important;
+  }
+
+  .theme-toggle-pulse:active {
+    transform: none;
   }
 }
