@@ -11,7 +11,7 @@
   </p>
 
   <p>
-    <a href="https://adityasrivastava-07.github.io/kora/">Documentation & Showcase</a> &middot;
+    <a href="https://kora-mac.vercel.app/#/docs/overview">Documentation & Showcase</a> &middot;
     <a href="https://github.com/AdityaSrivastava-07/kora/releases/latest">Download v1.0.0</a> &middot;
     <a href="#quick-start">Quick Start</a> &middot;
     <a href="#architecture">Architecture</a>
@@ -110,7 +110,7 @@ npm run dev
 
 ## Documentation & Community
 
-- [Documentation Portal](https://adityasrivastava-07.github.io/kora/)
+- [Documentation Portal](https://kora-mac.vercel.app/#/docs/overview)
 - [Contributing Guide](./CONTRIBUTING.md)
 - [Code of Conduct](./CODE_OF_CONDUCT.md)
 - [Security Policy](./SECURITY.md)
