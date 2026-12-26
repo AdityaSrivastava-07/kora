@@ -1,5 +1,13 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type { Chat, ChatAttachment, Message, RagSource, ToolTraceItem } from '../types';
+import type {
+  Chat,
+  ChatAttachment,
+  GeneratedImageRecord,
+  ImageGenerationProgress,
+  Message,
+  RagSource,
+  ToolTraceItem,
+} from '../types';
 
 function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -118,6 +126,7 @@ export function useChats() {
         thinking?: string;
         sources?: RagSource[];
         toolCalls?: ToolTraceItem[];
+        generatedImage?: GeneratedImageRecord;
       }
     ) => {
       const existingTimer = persistTimersRef.current.get(messageId);
@@ -148,6 +157,8 @@ export function useChats() {
         thinkingDurationSec?: number;
         toolCalls?: ToolTraceItem[];
         toolWarning?: string;
+        generatedImage?: GeneratedImageRecord;
+        imageProgress?: ImageGenerationProgress;
         isError?: boolean;
       },
       immediatePersist = false
@@ -173,6 +184,10 @@ export function useChats() {
                     ...(patch.toolWarning !== undefined
                       ? { toolWarning: patch.toolWarning }
                       : {}),
+                    ...(patch.generatedImage !== undefined
+                      ? { generatedImage: patch.generatedImage }
+                      : {}),
+                    ...('imageProgress' in patch ? { imageProgress: patch.imageProgress } : {}),
                     ...(patch.isError !== undefined ? { isError: patch.isError } : {}),
                   }
                 : msg
@@ -186,6 +201,9 @@ export function useChats() {
           content: patch.content,
           ...(patch.thinking !== undefined ? { thinking: patch.thinking } : {}),
           ...(patch.toolCalls !== undefined ? { toolCalls: patch.toolCalls } : {}),
+          ...(patch.generatedImage !== undefined
+            ? { generatedImage: patch.generatedImage }
+            : {}),
         });
       } else {
         const existingTimer = persistTimersRef.current.get(messageId);

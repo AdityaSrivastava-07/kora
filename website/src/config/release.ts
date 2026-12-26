@@ -28,12 +28,12 @@ export interface ReleaseInfo {
 export const RELEASE_REPO = 'AdityaSrivastava-07/kora';
 
 export const DEFAULT_RELEASE: ReleaseInfo = {
-  tag: 'v1.0.0',
-  dmgName: 'Kora-v1.0.0-arm64.dmg',
-  zipName: 'Kora-v1.0.0-arm64.zip',
-  dmgUrl: `https://github.com/${RELEASE_REPO}/releases/download/v1.0.0/Kora-v1.0.0-arm64.dmg`,
-  zipUrl: `https://github.com/${RELEASE_REPO}/releases/download/v1.0.0/Kora-v1.0.0-arm64.zip`,
-  checksumsUrl: `https://github.com/${RELEASE_REPO}/releases/download/v1.0.0/SHA256SUMS.txt`,
+  tag: 'v1.1.0',
+  dmgName: 'Kora-v1.1.0-arm64.dmg',
+  zipName: 'Kora-v1.1.0-arm64.zip',
+  dmgUrl: `https://github.com/${RELEASE_REPO}/releases/download/v1.1.0/Kora-v1.1.0-arm64.dmg`,
+  zipUrl: `https://github.com/${RELEASE_REPO}/releases/download/v1.1.0/Kora-v1.1.0-arm64.zip`,
+  checksumsUrl: `https://github.com/${RELEASE_REPO}/releases/download/v1.1.0/SHA256SUMS.txt`,
   releasesPageUrl: `https://github.com/${RELEASE_REPO}/releases/latest`,
   dmgSizeLabel: null,
   zipSizeLabel: null,

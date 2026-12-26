@@ -38,9 +38,9 @@ export function DownloadPage() {
                 </span>
               )}
             </div>
-            <h2>Kora {release.tag} — macOS Apple Silicon (arm64)</h2>
+            <h2>Kora v1.1.0 — macOS Apple Silicon (arm64)</h2>
             <p>
-              Native Swift <code>WKWebView</code> desktop wrapper bundling Kora&apos;s production UI, SQLite Hybrid RAG server, Live Preview Canvas, MCP v2 client, and offline Voice backend—zero user database or model weights preloaded.
+              Native Swift <code>WKWebView</code> desktop wrapper bundling Kora&apos;s production UI, SQLite Hybrid RAG server, offline <strong>Image Studio</strong> (<code>mflux</code>), Live Preview Canvas, MCP v2 client, and offline Voice backend—zero user database or model weights preloaded.
             </p>
           </div>
 
@@ -104,6 +104,23 @@ export function DownloadPage() {
         </div>
       </div>
 
+      <div className="download-source-banner" style={{ marginBottom: '2rem' }}>
+        <div>
+          <h3>What&apos;s new in v1.1.0</h3>
+          <p>
+            Offline Image Studio via <code>mflux</code> v0.25+ (multi-turn editing, Before/After Compare, Images gallery, verified Ollama <code>/api/ps</code> unload), small encoder &amp; decoder defaults ON for 16 GB Macs, directional Light/Dark pulse transition, and upgraded docs.
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <Link to="/docs/image-studio" className="btn-secondary">
+            <span>Image Studio Guide</span>
+          </Link>
+          <Link to="/docs/changelog" className="btn-secondary">
+            <span>Changelog</span>
+          </Link>
+        </div>
+      </div>
+
       <div className="download-steps-grid">
         <div className="download-step-card">
           <h3>First Launch &amp; Gatekeeper</h3>
@@ -113,7 +130,7 @@ export function DownloadPage() {
           <CodeBlock
             language="bash"
             label="Verify Checksum & Clear Quarantine"
-            code={`shasum -a 256 ~/Downloads/${release.dmgName}
+            code={`shasum -a 256 ~/Downloads/Kora-v1.1.0-arm64.dmg
 xattr -cr /Applications/Kora.app
 open /Applications/Kora.app`}
           />
@@ -175,6 +192,11 @@ ollama pull nomic-embed-text`}
                 <td><code>whisper-cpp</code> + base.en</td>
                 <td>Optional (~150 MB)</td>
                 <td>100% local speech-to-text dictation</td>
+              </tr>
+              <tr>
+                <td><code>mflux</code> (Image Studio)</td>
+                <td>Optional (~4.7 GB+ model cache)</td>
+                <td>Local MLX image generation &amp; editing (<code>uv tool install --upgrade mflux</code>)</td>
               </tr>
             </tbody>
           </table>

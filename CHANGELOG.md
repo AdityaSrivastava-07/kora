@@ -5,6 +5,32 @@ All notable changes to Kora will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-21
+
+### Added
+- **Image Studio (`mflux` Offline MLX + Multi-Turn Editing):** Offline-first Apple Silicon image generation and multi-turn instruction editing via `mflux` `v0.25+`, invoking `mflux-generate-flux2` / `mflux-generate-flux2-edit` with `--model mflux-community/flux2-klein-4b-mflux-q4 --base-model flux2-klein-4b`. Also supports `z-image-turbo` (text-to-image), `flux3-image-klein` (24 GB+ RAM), and custom HuggingFace repos via `--base-model`.
+- **Inline Image Mode Pill (`PromptBar.tsx`):** Aspect Ratio (`1:1`, `16:9`, `9:16`, `4:3`, `3:4`), Quality presets (`Draft`, `Balanced`, `Sharp`), Steps/Seed popover, **Enhance** prompt refinement toggle, **Low-RAM** toggle, and automatic **Edit** mode when attaching or pasting reference images.
+- **Generated Image Card (`GeneratedImageCard.tsx`):** Clean SSE progress stages (`Downloading model weights...`, `Loading model into GPU memory...`, `Generating step X / Y...`), live 1 s elapsed timer (`startedAt`), Cancel button, lightbox preview, Edit, Variation, draggable Before/After Compare slider, Inspect metadata, Copy Prompt, Download PNG, *Ask Vision* handoff, and edit chain lineage (`/api/images/chain/:id`).
+- **Gallery & Settings (`ImagesGalleryView.tsx`, `SettingsModal.tsx`):** Dedicated sidebar **Images** gallery with search and deletion, plus an **Image Studio** tab in Settings featuring separate **Small Text Encoder** (`--small-text-encoder`) and **Small VAE Decoder** (`--small-decoder`) switches (both default `true`).
+- **SQLite Schema & Debug Logging (`server/db.js`, `server/imageGen.js`):** Added `generated_images` table, `idx_generated_images_created` and `idx_generated_images_parent` indexes, CRUD/chain helpers, and debug log streaming to `~/.kora/logs/image-studio-last.log` (with temp-dir fallback).
+- **Optional Gemini Nano Banana 3 BYOK (`gemini-nano-banana-3`):** Strictly disabled by default (`imageProvider: 'local-mflux'`). When enabled by the user, the API key is stored write-only in `data/kora.db` and never echoed in settings payloads.
+- **Directional Light/Dark Pulse (`toggleThemeWithPulse.ts`):** View Transitions API radial/directional pulse transition across both `Kora.app` (`src/`) and `website/`.
+- **Docs Website Upgrades (`website/`):** Monochrome `IntroLoader`, pinned floating `<PillNav />` with full-bleed circular `K` mark (hover spin + click reload to `#/` replaying `IntroLoader`), and direct download toast helper.
+
+### Changed
+- **Verified Ollama Unload:** Before spawning `mflux`, Kora issues `POST /api/generate` (`keep_alive: 0`) and polls `GET /api/ps` (up to 6 s) with an `ollama stop <model>` fallback to free unified memory on 16 GB Macs.
+- **Small Encoder / Decoder Defaults:** Defaulted `imageSmallTextEncoder` and `imageSmallDecoder` to `true` to cut download and memory footprint on 16 GB Apple Silicon Macs.
+- **Finder-Safe `mflux` Discovery:** Binary lookup searches `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, and `$PATH`, finding `uv tool` installs even under stripped Finder `PATH` environments.
+- **Primary Documentation URL:** Switched canonical docs link to `https://kora-mac.vercel.app` with GitHub Pages (`https://adityasrivastava-07.github.io/kora/`) as secondary mirror.
+
+### Fixed
+- **Clean Progress & Error Extraction:** Filtered noisy `huggingface_hub` `WARNING:` / `HF_TOKEN` notices and raw `\r` `tqdm` progress bars from UI status/error messages (`isNoisyHfWarningLine`, `classifyMfluxProgressLine`, `extractMfluxError`).
+- **Process-Group Cancellation & Graceful Shutdown:** Spawned `mflux` with `detached: true` and switched `cancelActiveJob` to POSIX process-group termination (`-child.pid`: `SIGTERM` → 1500 ms → `SIGKILL`), wired into `shutdownGracefully` in `server/index.js`.
+- **Docs Navigation & Theme Transition Guards:** Pinned `<PillNav />` (`fixed top-0`, `z-40`, `scroll-padding-top: 84px`), full-bleed circular logo crop, and `theme-pulse-switching` View Transition snapshot guard.
+
+### Security / Privacy
+- **Local-First Image Handling:** Passed prompts via temporary `--prompt-file` files (cleaned up in `finally`), defaulted `--no-exif` to `true`, invoked `mflux` with `spawn` argument arrays (zero shell interpolation), enforced `fs.realpathSync` confinement (`resolveConfinedImagePath`) on `/api/images/file/:id` and `DELETE /api/images/:id`, enforced a `409` single-job lock, and kept cloud providers strictly disabled by default.
+
 ## [1.0.0] - 2026-12-19
 
 ### Added

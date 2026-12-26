@@ -13,6 +13,7 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  Image as ImageIcon,
   Layers,
   Lock,
   Mic,
@@ -28,11 +29,12 @@ import { CodeBlock } from '../components/CodeBlock';
 import { KoraLogo } from '../components/KoraLogo';
 import { useReleaseContext } from '../config/release';
 
-type ShowcaseTabId = 'think' | 'canvas' | 'rag' | 'tools' | 'voice';
-type InstallTabId = 'dmg' | 'homebrew' | 'source';
+type ShowcaseTabId = 'think' | 'image' | 'canvas' | 'rag' | 'tools' | 'voice';
+type InstallTabId = 'dmg' | 'homebrew' | 'mflux' | 'source';
 
 const SHOWCASE_TABS: { id: ShowcaseTabId; label: string }[] = [
   { id: 'think', label: 'Fast / Think Mode' },
+  { id: 'image', label: 'Image Studio' },
   { id: 'canvas', label: 'Live Canvas' },
   { id: 'rag', label: 'Memory & RAG' },
   { id: 'tools', label: 'Local Tools & MCP' },
@@ -76,9 +78,30 @@ const MODEL_CARDS = [
     command: 'ollama pull nomic-embed-text',
     note: 'Required for offline PDF & document search',
   },
+  {
+    tag: 'flux2-klein-4b-mflux-q4',
+    badge: 'Image Studio Default',
+    size: '~4.7 GB Q4',
+    highlight: 'Offline Apple Silicon image generation & multi-turn editing via mflux with small encoder & decoder ON by default.',
+    capabilities: ['Image Gen', 'Edit', '16 GB Friendly'],
+    command: 'uv tool install --upgrade mflux',
+    note: 'M4 16 GB 512×512 Draft: ~23 s gen / ~40 s edit',
+  },
 ];
 
 const MILESTONE_CARDS = [
+  {
+    date: 'v1.1.0 · Dec 21, 2026',
+    title: 'Offline Image Studio (mflux)',
+    desc: 'Local Apple Silicon generation & multi-turn editing, verified Ollama /api/ps unload, SSE progress stages, Before/After compare, and Images gallery.',
+    to: '/docs/image-studio',
+  },
+  {
+    date: 'v1.1.0 · Dec 21, 2026',
+    title: 'Directional Theme Pulse & Docs',
+    desc: 'View Transitions Light/Dark pulse across Kora.app and docs, monochrome IntroLoader, pinned floating PillNav, and full release changelog.',
+    to: '/docs/changelog',
+  },
   {
     date: 'v1.0.0 · 2026',
     title: 'Native Thinking & Vision',
@@ -152,10 +175,10 @@ export function HomePage() {
       <section className="hero-section">
         <div className="hero-radial-glow" aria-hidden="true" />
         <div className="site-container hero-inner">
-          <div className="hero-eyebrow">
+          <Link to="/docs/image-studio" className="hero-eyebrow">
             <KoraLogo size={20} isLoading={true} speed={0.7} />
-            <span>{release.tag} &middot; MIT Open Source &middot; Offline-First macOS</span>
-          </div>
+            <span>v1.1.0 &middot; Image Studio is here &rarr;</span>
+          </Link>
 
           <h1 className="hero-title">Private intelligence, built for your device.</h1>
 
@@ -245,6 +268,39 @@ export function HomePage() {
                       </p>
                       <div className="mock-pill-footer">
                         <span>gemma4:e4b &middot; Think Mode</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'image' && (
+                <div className="mock-chat-view">
+                  <div className="mock-msg-user">
+                    Minimalist brushed aluminum desk lamp on warm walnut wood, morning window light.
+                  </div>
+                  <div className="mock-msg-assistant">
+                    <div className="mock-avatar">
+                      <KoraLogo size={26} isLoading={false} />
+                    </div>
+                    <div className="mock-assistant-col">
+                      <div className="mock-tool-pills">
+                        <div className="mock-tool-pill">
+                          <Check size={12} />
+                          <ImageIcon size={12} />
+                          <span>flux2-klein-4b-mflux-q4 &middot; 512×512 Draft</span>
+                          <span className="mock-ms">23.1 s</span>
+                        </div>
+                        <div className="mock-tool-pill">
+                          <Check size={12} />
+                          <span>Ollama unloaded via /api/ps</span>
+                        </div>
+                      </div>
+                      <p className="mock-reply-text">
+                        Generated offline on Apple Silicon with <code>--small-text-encoder</code> and <code>--small-decoder</code>. Click <strong>Edit</strong> to iterate (<code>~40 s</code>), scrub the Before/After Compare slider, or hand off to <strong>Ask Vision</strong>.
+                      </p>
+                      <div className="mock-pill-footer">
+                        <span>mflux v0.25+ &middot; 4 steps &middot; --no-exif</span>
                       </div>
                     </div>
                   </div>
@@ -439,6 +495,17 @@ export function HomePage() {
           <div className="capabilities-grid">
             <article className="capability-card">
               <div className="capability-meta">
+                <ImageIcon size={18} />
+                <Sparkles size={18} />
+              </div>
+              <h3>Offline Image Studio (mflux MLX)</h3>
+              <p>
+                Generate and iteratively edit images locally with <code>flux2-klein-4b-mflux-q4</code>, inline <code>PromptBar</code> presets, SSE step progress, Before/After Compare slider, edit chains, and verified Ollama unload.
+              </p>
+            </article>
+
+            <article className="capability-card">
+              <div className="capability-meta">
                 <Eye size={18} />
                 <Brain size={18} />
               </div>
@@ -569,6 +636,15 @@ export function HomePage() {
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={installTab === 'mflux'}
+                  className={`install-tab ${installTab === 'mflux' ? 'active' : ''}`}
+                  onClick={() => setInstallTab('mflux')}
+                >
+                  Image Studio (mflux)
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={installTab === 'source'}
                   className={`install-tab ${installTab === 'source' ? 'active' : ''}`}
                   onClick={() => setInstallTab('source')}
@@ -630,6 +706,17 @@ brew install node whisper-cpp
 ollama pull qwen2.5:7b
 ollama pull gemma4:e4b
 ollama pull nomic-embed-text`}
+              />
+            )}
+
+            {installTab === 'mflux' && (
+              <CodeBlock
+                language="bash"
+                label="Optional Offline Image Studio (Apple Silicon MLX)"
+                code={`brew install uv
+uv tool install --upgrade mflux
+uv tool update-shell
+source ~/.zshenv`}
               />
             )}
 

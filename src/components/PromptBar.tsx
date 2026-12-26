@@ -10,17 +10,25 @@ import {
   FileSearch,
   FileText,
   Globe,
+  Image as ImageIcon,
   Loader2,
   Mic,
   Plug,
   Plus,
   Settings,
+  SlidersHorizontal,
+  Sparkles,
   Square,
+  Wand2,
   Wrench,
   X,
 } from 'lucide-react';
 import type {
   ChatAttachment,
+  GeneratedImageRecord,
+  ImageAspectRatio,
+  ImageQualityPreset,
+  ImageStudioStatus,
   KoraSettings,
   McpServerView,
   OllamaModel,
@@ -58,11 +66,24 @@ interface PromptBarProps {
   onUpdateSettings: (patch: Partial<KoraSettings>) => void;
   onToggleMcpServer: (server: McpServerView) => void;
   onOpenToolsSettings: () => void;
+  imageMode?: boolean;
+  onToggleImageMode?: () => void;
+  imageEditTarget?: GeneratedImageRecord | null;
+  onClearImageEditTarget?: () => void;
+  imageStatus?: ImageStudioStatus | null;
+  onOpenImageSettings?: () => void;
   onVoiceError?: (message: string) => void;
   onChangeThinkingMode: (mode: ThinkingMode) => void;
   onSend: (prompt: string) => void;
   onStop: () => void;
 }
+
+const IMAGE_ASPECT_RATIOS: ImageAspectRatio[] = ['1:1', '16:9', '9:16', '4:3', '3:4'];
+const IMAGE_QUALITIES: { value: ImageQualityPreset; label: string }[] = [
+  { value: 'draft', label: 'Draft' },
+  { value: 'balanced', label: 'Balanced' },
+  { value: 'sharp', label: 'Sharp' },
+];
 
 function getFileIcon(filename: string) {
   const lower = filename.toLowerCase();
@@ -121,6 +142,12 @@ export function PromptBar({
   onUpdateSettings,
   onToggleMcpServer,
   onOpenToolsSettings,
+  imageMode = false,
+  onToggleImageMode,
+  imageEditTarget = null,
+  onClearImageEditTarget,
+  imageStatus = null,
+  onOpenImageSettings,
   onVoiceError,
   onChangeThinkingMode,
   onSend,
@@ -128,12 +155,14 @@ export function PromptBar({
 }: PromptBarProps) {
   const [value, setValue] = useState('');
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [imageOptsOpen, setImageOptsOpen] = useState(false);
   const [micStatus, setMicStatus] = useState<'idle' | 'recording' | 'transcribing'>('idle');
   const [micElapsedSec, setMicElapsedSec] = useState(0);
   const [micLevel, setMicLevel] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const toolsPopoverRef = useRef<HTMLDivElement | null>(null);
+  const imageOptsPopoverRef = useRef<HTMLDivElement | null>(null);
   const recorderRef = useRef<ActiveMicRecorder | null>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -273,6 +302,27 @@ export function PromptBar({
   }, [toolsOpen]);
 
   useEffect(() => {
+    if (!imageOptsOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        imageOptsPopoverRef.current &&
+        !imageOptsPopoverRef.current.contains(e.target as Node)
+      ) {
+        setImageOptsOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setImageOptsOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [imageOptsOpen]);
+
+  useEffect(() => {
     if (!supportsTools && toolsOpen) {
       setToolsOpen(false);
     }
@@ -285,8 +335,9 @@ export function PromptBar({
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [value]);
 
-  const canSend =
-    (value.trim().length > 0 || pendingImages.length > 0) && !disabled;
+  const canSend = imageMode
+    ? value.trim().length > 0
+    : (value.trim().length > 0 || pendingImages.length > 0) && !disabled;
 
   const submit = () => {
     if (!canSend || isStreaming) return;
@@ -438,6 +489,175 @@ export function PromptBar({
               </button>
             </div>
           ))}
+        </div>
+      )}
+
+      {imageMode && (
+        <div className="image-studio-dock" aria-label="Image Studio controls">
+          {imageEditTarget && (
+            <div className="image-edit-target-chip">
+              <img
+                src={imageEditTarget.url}
+                alt={imageEditTarget.prompt}
+                className="image-edit-target-thumb"
+              />
+              <div className="image-edit-target-info">
+                <span className="image-edit-target-tag">
+                  <Wand2 size={11} />
+                  <span>Editing</span>
+                </span>
+                <span className="image-edit-target-prompt">{imageEditTarget.prompt}</span>
+              </div>
+              {onClearImageEditTarget && (
+                <button
+                  type="button"
+                  className="attachment-chip-remove"
+                  onClick={onClearImageEditTarget}
+                  title="Clear edit reference"
+                  aria-label="Clear edit reference"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="image-studio-strip">
+            <button
+              type="button"
+              className="image-studio-provider-pill"
+              onClick={() => onOpenImageSettings?.()}
+              title="Configure Image Studio model & memory settings"
+            >
+              <span>
+                {settings.imageProvider === 'gemini-api'
+                  ? 'Gemini 3 (BYOK)'
+                  : `Local · ${
+                      settings.imageModel === 'mflux-community/flux2-klein-4b-mflux-q4'
+                        ? 'flux2-klein-4b-q4'
+                        : settings.imageModel
+                    }`}
+              </span>
+              {settings.imageProvider !== 'gemini-api' && settings.imageLowRam && (
+                <span className="image-studio-ram-tag">Low-RAM</span>
+              )}
+              {(imageEditTarget || pendingImages.length > 0) && (
+                <span className="image-studio-edit-tag">Edit</span>
+              )}
+            </button>
+
+            <div className="image-studio-segmented" role="group" aria-label="Aspect ratio">
+              {IMAGE_ASPECT_RATIOS.map((ratio) => (
+                <button
+                  key={ratio}
+                  type="button"
+                  className={`image-studio-seg-btn ${
+                    settings.imageAspectRatio === ratio ? 'active' : ''
+                  }`}
+                  onClick={() => onUpdateSettings({ imageAspectRatio: ratio })}
+                >
+                  {ratio}
+                </button>
+              ))}
+            </div>
+
+            {settings.imageProvider !== 'gemini-api' && (
+              <div className="image-studio-segmented" role="group" aria-label="Quality preset">
+                {IMAGE_QUALITIES.map((q) => (
+                  <button
+                    key={q.value}
+                    type="button"
+                    className={`image-studio-seg-btn ${
+                      settings.imageQualityPreset === q.value ? 'active' : ''
+                    }`}
+                    onClick={() => onUpdateSettings({ imageQualityPreset: q.value })}
+                  >
+                    {q.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className={`image-studio-toggle-pill ${
+                settings.imageEnhancePrompt ? 'active' : ''
+              }`}
+              onClick={() =>
+                onUpdateSettings({ imageEnhancePrompt: !settings.imageEnhancePrompt })
+              }
+              title="Use local Ollama chat model to expand visual prompt before unloading LLM"
+              aria-pressed={settings.imageEnhancePrompt}
+            >
+              <Sparkles size={12} />
+              <span>Enhance</span>
+            </button>
+
+            <div className="image-opts-anchor" ref={imageOptsPopoverRef}>
+              <button
+                type="button"
+                className={`image-studio-toggle-pill ${imageOptsOpen ? 'active' : ''}`}
+                onClick={() => setImageOptsOpen((o) => !o)}
+                title="Seed & steps"
+                aria-expanded={imageOptsOpen}
+              >
+                <SlidersHorizontal size={12} />
+              </button>
+
+              {imageOptsOpen && (
+                <div className="image-opts-popover" role="dialog" aria-label="Quick image parameters">
+                  {settings.imageProvider !== 'gemini-api' && (
+                    <>
+                      <label className="image-opts-field">
+                        <span>Steps ({settings.imageSteps})</span>
+                        <input
+                          type="range"
+                          min={1}
+                          max={24}
+                          value={settings.imageSteps}
+                          onChange={(e) =>
+                            onUpdateSettings({ imageSteps: Number(e.target.value) })
+                          }
+                        />
+                      </label>
+                      <label className="image-opts-field">
+                        <span>Seed (blank = random)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          className="tools-text-input"
+                          placeholder="Random"
+                          value={settings.imageSeed ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            onUpdateSettings({
+                              imageSeed: raw === '' ? null : Math.max(0, Math.floor(Number(raw))),
+                            });
+                          }}
+                        />
+                      </label>
+                    </>
+                  )}
+                  {imageStatus && !imageStatus.mfluxInstalled && settings.imageProvider === 'local-mflux' && (
+                    <div className="image-opts-warn">
+                      mflux not detected. Install via <code>uv tool install mflux</code>.
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="tools-popover-settings-link"
+                    onClick={() => {
+                      setImageOptsOpen(false);
+                      onOpenImageSettings?.();
+                    }}
+                  >
+                    <Settings size={12} />
+                    <span>All Image Studio Settings</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -711,6 +931,23 @@ export function PromptBar({
               </>
             );
           })()}
+
+          {onToggleImageMode && (
+            <button
+              type="button"
+              className={`image-mode-trigger-pill ${imageMode ? 'active' : ''}`}
+              onClick={onToggleImageMode}
+              aria-pressed={imageMode}
+              title={
+                imageMode
+                  ? 'Exit Image Studio mode (back to Chat)'
+                  : 'Switch to Image Studio (local mflux generation & editing)'
+              }
+            >
+              <ImageIcon size={14} />
+              <span>Image</span>
+            </button>
+          )}
         </div>
 
         <textarea
@@ -718,7 +955,11 @@ export function PromptBar({
           rows={1}
           className="prompt-textarea"
           placeholder={
-            pendingImages.length > 0
+            imageMode
+              ? imageEditTarget || pendingImages.length > 0
+                ? 'Describe changes for this image…'
+                : 'Describe an image to generate…'
+              : pendingImages.length > 0
               ? 'Ask Kora about the attached image(s)'
               : attachments.some((a) => a.status === 'ready')
               ? 'Ask Kora about your attached files'
@@ -736,39 +977,41 @@ export function PromptBar({
           aria-label="Message Kora"
         />
 
-        <div
-          className={`think-mode-toggle ${!supportsThinking ? 'disabled' : ''}`}
-          role="group"
-          aria-label="Reasoning mode"
-          title={
-            supportsThinking
-              ? 'Choose Fast or Think reasoning mode'
-              : 'This model does not support thinking mode.'
-          }
-        >
-          <button
-            type="button"
-            className={`think-mode-btn ${
-              supportsThinking && thinkingMode === 'fast' ? 'active' : ''
-            }`}
-            disabled={!supportsThinking}
-            onClick={() => onChangeThinkingMode('fast')}
-            aria-pressed={supportsThinking && thinkingMode === 'fast'}
+        {!imageMode && (
+          <div
+            className={`think-mode-toggle ${!supportsThinking ? 'disabled' : ''}`}
+            role="group"
+            aria-label="Reasoning mode"
+            title={
+              supportsThinking
+                ? 'Choose Fast or Think reasoning mode'
+                : 'This model does not support thinking mode.'
+            }
           >
-            Fast
-          </button>
-          <button
-            type="button"
-            className={`think-mode-btn ${
-              supportsThinking && thinkingMode === 'think' ? 'active' : ''
-            }`}
-            disabled={!supportsThinking}
-            onClick={() => onChangeThinkingMode('think')}
-            aria-pressed={supportsThinking && thinkingMode === 'think'}
-          >
-            Think
-          </button>
-        </div>
+            <button
+              type="button"
+              className={`think-mode-btn ${
+                supportsThinking && thinkingMode === 'fast' ? 'active' : ''
+              }`}
+              disabled={!supportsThinking}
+              onClick={() => onChangeThinkingMode('fast')}
+              aria-pressed={supportsThinking && thinkingMode === 'fast'}
+            >
+              Fast
+            </button>
+            <button
+              type="button"
+              className={`think-mode-btn ${
+                supportsThinking && thinkingMode === 'think' ? 'active' : ''
+              }`}
+              disabled={!supportsThinking}
+              onClick={() => onChangeThinkingMode('think')}
+              aria-pressed={supportsThinking && thinkingMode === 'think'}
+            >
+              Think
+            </button>
+          </div>
+        )}
 
         <div className="mic-control-group">
           {micStatus === 'recording' && (
@@ -841,7 +1084,13 @@ export function PromptBar({
           </button>
         )}
       </div>
-      <div className="prompt-disclaimer">Kora runs 100% locally via Ollama</div>
+      <div className="prompt-disclaimer">
+        {imageMode
+          ? settings.imageProvider === 'gemini-api'
+            ? 'Image Studio · Gemini Nano Banana 3 (Cloud BYOK)'
+            : 'Image Studio runs 100% locally via mflux (MLX)'
+          : 'Kora runs 100% locally via Ollama'}
+      </div>
     </div>
   );
 }

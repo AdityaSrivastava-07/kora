@@ -18,6 +18,13 @@ import {
   saveChatImage,
 } from './images.js';
 import {
+  ImageGenError,
+  cancelActiveJob,
+  getImageStudioStatus,
+  resolveConfinedImagePath,
+  runImageGenerationStream,
+} from './imageGen.js';
+import {
   RagError,
   deleteChatDocument,
   listChatDocuments,
@@ -569,6 +576,102 @@ async function handleRagRequest(req, res, urlPath) {
 
 async function handleImageRequest(req, res, urlPath) {
   try {
+    if (req.method === 'GET' && urlPath === '/api/images/status') {
+      const status = await getImageStudioStatus({ dbHandle });
+      sendJson(res, 200, status);
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/images') {
+      const fullUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
+      const search = fullUrl.searchParams.get('search') || '';
+      const limit = Number(fullUrl.searchParams.get('limit') || 80);
+      const offset = Number(fullUrl.searchParams.get('offset') || 0);
+      const images = dbHandle.listGeneratedImages({ search, limit, offset });
+      sendJson(res, 200, { images });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/images/generate') {
+      const body = await readJsonBody(req, 35 * 1024 * 1024);
+      await runImageGenerationStream({
+        req,
+        res,
+        body,
+        mode: 'generate',
+        dataDir: DATA_DIR,
+        chatImagesRootDir: IMAGES_DIR,
+        dbHandle,
+        ollamaHost: OLLAMA_HOST,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/images/edit') {
+      const body = await readJsonBody(req, 35 * 1024 * 1024);
+      await runImageGenerationStream({
+        req,
+        res,
+        body,
+        mode: 'edit',
+        dataDir: DATA_DIR,
+        chatImagesRootDir: IMAGES_DIR,
+        dbHandle,
+        ollamaHost: OLLAMA_HOST,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath.startsWith('/api/images/cancel/')) {
+      const jobId = decodeURIComponent(
+        urlPath.slice('/api/images/cancel/'.length)
+      );
+      const result = cancelActiveJob(jobId);
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath.startsWith('/api/images/chain/')) {
+      const id = decodeURIComponent(urlPath.slice('/api/images/chain/'.length));
+      const chain = dbHandle.getGeneratedImageChain(id);
+      sendJson(res, 200, { chain });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath.startsWith('/api/images/file/')) {
+      const id = decodeURIComponent(urlPath.slice('/api/images/file/'.length));
+      const rec = dbHandle.getGeneratedImageRecord(id);
+      if (!rec) {
+        sendJson(res, 404, { error: 'Generated image not found.' });
+        return;
+      }
+      const safePath = resolveConfinedImagePath(DATA_DIR, rec.file_path);
+      if (!fs.existsSync(safePath)) {
+        sendJson(res, 404, { error: 'Generated image file missing on disk.' });
+        return;
+      }
+      const ext = path.extname(safePath).toLowerCase();
+      const mimeType =
+        ext === '.jpg' || ext === '.jpeg'
+          ? 'image/jpeg'
+          : ext === '.webp'
+          ? 'image/webp'
+          : 'image/png';
+      const fullUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
+      const isDownload = fullUrl.searchParams.get('download') === '1';
+      setCorsHeaders(res);
+      const headers = {
+        'Content-Type': mimeType,
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      };
+      if (isDownload) {
+        headers['Content-Disposition'] = `attachment; filename="kora-${id}${ext || '.png'}"`;
+      }
+      res.writeHead(200, headers);
+      fs.createReadStream(safePath).pipe(res);
+      return;
+    }
+
     if (req.method === 'POST' && urlPath === '/api/images/upload') {
       const body = await readJsonBody(req, 35 * 1024 * 1024);
       const { chatId, filename, mimeType, contentBase64 } = body;
@@ -598,9 +701,32 @@ async function handleImageRequest(req, res, urlPath) {
       return;
     }
 
+    if (req.method === 'DELETE' && urlPath.startsWith('/api/images/')) {
+      const id = decodeURIComponent(urlPath.slice('/api/images/'.length));
+      if (!id || id.includes('/')) {
+        sendJson(res, 404, { error: 'Generated image not found.' });
+        return;
+      }
+      const rec = dbHandle.deleteGeneratedImage(id);
+      if (!rec) {
+        sendJson(res, 404, { error: 'Generated image not found.' });
+        return;
+      }
+      try {
+        const safePath = resolveConfinedImagePath(DATA_DIR, rec.file_path);
+        if (fs.existsSync(safePath)) {
+          fs.unlinkSync(safePath);
+        }
+      } catch {
+        // Ignore file delete errors after DB deletion
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (req.method === 'GET' && urlPath.startsWith('/api/images/')) {
       const parts = urlPath.slice('/api/images/'.length).split('/');
-      if (parts.length !== 2) {
+      if (parts.length !== 2 || parts[0] === 'file' || parts[0] === 'chain') {
         sendJson(res, 404, { error: 'Image not found.' });
         return;
       }
@@ -626,7 +752,7 @@ async function handleImageRequest(req, res, urlPath) {
 
     sendJson(res, 404, { error: 'Unknown image endpoint.' });
   } catch (err) {
-    if (err instanceof RagError) {
+    if (err instanceof RagError || err instanceof ImageGenError) {
       sendJson(res, err.statusCode, { error: err.message, code: err.code });
       return;
     }
@@ -804,14 +930,42 @@ async function handleSqliteApi(req, res, urlPath) {
 
     // Settings
     if (req.method === 'GET' && urlPath === '/api/settings') {
-      sendJson(res, 200, { settings: dbHandle.getSettings() });
+      const raw = dbHandle.getSettings();
+      sendJson(res, 200, {
+        settings: {
+          ...raw,
+          geminiApiKey: '',
+          geminiKeyConfigured: Boolean(
+            (typeof raw.geminiApiKey === 'string' && raw.geminiApiKey.trim()) ||
+              (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim())
+          ),
+        },
+      });
       return;
     }
 
     if (req.method === 'PUT' && urlPath === '/api/settings') {
       const body = await readJsonBody(req, 1024 * 1024);
-      const updated = dbHandle.putSettings(body);
-      sendJson(res, 200, { settings: updated });
+      const patch = body && typeof body === 'object' ? { ...body } : {};
+      const clearGemini = patch.clearGeminiApiKey === true;
+      delete patch.clearGeminiApiKey;
+      delete patch.geminiKeyConfigured;
+      if (clearGemini) {
+        patch.geminiApiKey = '';
+      } else if (typeof patch.geminiApiKey === 'string' && patch.geminiApiKey.trim() === '') {
+        delete patch.geminiApiKey;
+      }
+      const raw = dbHandle.putSettings(patch);
+      sendJson(res, 200, {
+        settings: {
+          ...raw,
+          geminiApiKey: '',
+          geminiKeyConfigured: Boolean(
+            (typeof raw.geminiApiKey === 'string' && raw.geminiApiKey.trim()) ||
+              (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim())
+          ),
+        },
+      });
       return;
     }
 
@@ -1168,7 +1322,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (urlPath.startsWith('/api/images/')) {
+  if (urlPath === '/api/images' || urlPath.startsWith('/api/images/')) {
     void handleImageRequest(req, res, urlPath);
     return;
   }
@@ -1195,6 +1349,11 @@ async function shutdownGracefully(signalName) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[kora] Received ${signalName}, closing MCP connections...`);
+  try {
+    cancelActiveJob();
+  } catch {
+    // Ignore active image job cancel errors on shutdown
+  }
   try {
     await mcpManager.closeAll();
   } catch {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import { Sparkles, UploadCloud, X } from 'lucide-react';
 import { ArtifactPreviewPanel } from './components/ArtifactPreviewPanel';
 import { ChatThread } from './components/ChatThread';
+import { ImagesGalleryView } from './components/ImagesGalleryView';
 import { KoraLogo } from './components/KoraLogo';
 import type { PreviewTriggerInfo } from './components/MarkdownContent';
 import { PromptBar, type VisionNotice } from './components/PromptBar';
@@ -28,6 +29,9 @@ import { useVoicePlayback } from './hooks/useVoicePlayback';
 import type {
   ChatAttachment,
   ChatImage,
+  GeneratedImageRecord,
+  ImageGenerationProgress,
+  ImageStudioStatus,
   Message,
   OllamaChatMessage,
   PendingImage,
@@ -121,6 +125,11 @@ export function App() {
   const [draftChatId, setDraftChatId] = useState<string>(() => createId());
   const [draftAttachments, setDraftAttachments] = useState<ChatAttachment[]>([]);
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
+  const [currentView, setCurrentView] = useState<'chat' | 'images'>('chat');
+  const [imageMode, setImageMode] = useState(false);
+  const [imageEditTarget, setImageEditTarget] = useState<GeneratedImageRecord | null>(null);
+  const [imageStatus, setImageStatus] = useState<ImageStudioStatus | null>(null);
+  const [isImageGenerating, setIsImageGenerating] = useState(false);
 
   const {
     models,
@@ -182,6 +191,18 @@ export function App() {
     }, 4500);
   }, []);
 
+  const refreshImageStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/images/status');
+      if (res.ok) {
+        const data = (await res.json()) as ImageStudioStatus;
+        setImageStatus(data);
+      }
+    } catch {
+      // Ignore transient image status errors
+    }
+  }, []);
+
   // Boot sequence: one-time migration -> load settings, chats, memories, models
   useEffect(() => {
     let cancelled = false;
@@ -195,12 +216,13 @@ export function App() {
         loadMemories(),
         loadMcpServers(),
         refreshModels(loaded.selectedModel),
+        refreshImageStatus(),
       ]);
     })();
     return () => {
       cancelled = true;
     };
-  }, [loadChats, loadMcpServers, loadMemories, loadSettings, refreshModels]);
+  }, [loadChats, loadMcpServers, loadMemories, loadSettings, refreshImageStatus, refreshModels]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme);
@@ -223,7 +245,7 @@ export function App() {
   }, [activeChat?.messages, isStreaming]);
 
   useEffect(() => {
-    if (pendingImages.length === 0) {
+    if (pendingImages.length === 0 || imageMode) {
       setVisionNotice((prev) => (prev?.kind === 'prompt-switch' ? null : prev));
       return;
     }
@@ -244,7 +266,7 @@ export function App() {
     } else if (selectedModelInfo?.supportsVision) {
       setVisionNotice((prev) => (prev?.kind === 'prompt-switch' ? null : prev));
     }
-  }, [pendingImages.length, selectedModel, selectedModelInfo, visionModels]);
+  }, [imageMode, pendingImages.length, selectedModel, selectedModelInfo, visionModels]);
 
   const handleSelectModel = useCallback(
     (modelName: string) => {
@@ -490,8 +512,10 @@ export function App() {
       setDraftChatId(createId());
     }
     setPendingImages([]);
+    setImageEditTarget(null);
     setRagNotice(null);
     setVisionNotice(null);
+    setCurrentView('chat');
     startNewChat();
     if (window.innerWidth <= 768) {
       setSidebarCollapsed(true);
@@ -514,8 +538,10 @@ export function App() {
         stopStreaming();
       }
       setPendingImages([]);
+      setImageEditTarget(null);
       setRagNotice(null);
       setVisionNotice(null);
+      setCurrentView('chat');
       selectChat(chatId);
       if (window.innerWidth <= 768) {
         setSidebarCollapsed(true);
@@ -750,8 +776,312 @@ export function App() {
     ]
   );
 
+  const runImageStudioRequest = useCallback(
+    async ({
+      prompt,
+      editTarget,
+      attachedImages = [],
+      seedOverride,
+      useParentId,
+    }: {
+      prompt: string;
+      editTarget?: GeneratedImageRecord | null;
+      attachedImages?: PendingImage[];
+      seedOverride?: number | null;
+      useParentId?: string | null;
+    }) => {
+      if (isImageGenerating) {
+        showToast('An image generation job is already in progress.');
+        return;
+      }
+
+      const trimmedPrompt = prompt.trim();
+      if (!trimmedPrompt) return;
+
+      const targetChatIdForUpload = activeChat ? activeChat.id : draftChatId;
+      let savedUserImages: ChatImage[] = [];
+      if (attachedImages.length > 0) {
+        try {
+          savedUserImages = await Promise.all(
+            attachedImages.map((img) =>
+              uploadChatImage({ chatId: targetChatIdForUpload, pendingImage: img })
+            )
+          );
+        } catch (err) {
+          setRagNotice(
+            err instanceof Error ? err.message : 'Failed to upload reference image.'
+          );
+          return;
+        }
+      }
+
+      const now = Date.now();
+      const userMessage: Message = {
+        id: createId(),
+        role: 'user',
+        content: trimmedPrompt,
+        createdAt: now,
+        ...(savedUserImages.length > 0
+          ? { images: savedUserImages }
+          : editTarget
+          ? {
+              images: [
+                {
+                  id: editTarget.id,
+                  filename: `ref-${editTarget.id}.png`,
+                  mimeType: 'image/png',
+                  url: editTarget.url,
+                },
+              ],
+            }
+          : {}),
+      };
+
+      const assistantMessage: Message = {
+        id: createId(),
+        role: 'assistant',
+        content: '',
+        createdAt: now + 1,
+        imageProgress: {
+          jobId: '',
+          stage: 'queued',
+          message: 'Starting Image Studio…',
+        },
+      };
+
+      let targetChatId: string;
+      if (!activeChat) {
+        const created = createChatWithInitialMessages(
+          deriveChatTitle(trimmedPrompt),
+          selectedModel,
+          [userMessage, assistantMessage],
+          draftChatId,
+          draftAttachments
+        );
+        targetChatId = created.id;
+        setDraftAttachments([]);
+        setDraftChatId(createId());
+      } else {
+        targetChatId = activeChat.id;
+        addMessagesToChat(targetChatId, [userMessage, assistantMessage], selectedModel);
+      }
+
+      const hasEditRefs =
+        Boolean(editTarget?.id) ||
+        Boolean(useParentId) ||
+        savedUserImages.length > 0 ||
+        attachedImages.length > 0;
+      const endpoint = hasEditRefs ? '/api/images/edit' : '/api/images/generate';
+      const referenceImageIds = editTarget?.id
+        ? [editTarget.id]
+        : useParentId
+        ? [useParentId]
+        : [];
+      const referenceImages =
+        savedUserImages.length > 0
+          ? savedUserImages.map((img) => ({ url: img.url }))
+          : [];
+
+      setIsImageGenerating(true);
+      try {
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt: trimmedPrompt,
+            chatId: targetChatId,
+            messageId: assistantMessage.id,
+            parentImageId: editTarget?.id ?? useParentId ?? null,
+            referenceImageIds,
+            referenceImages,
+            activeOllamaModel: selectedModel,
+            ...(seedOverride !== undefined ? { seed: seedOverride } : {}),
+          }),
+        });
+
+        if (!response.ok) {
+          const errJson = (await response.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errJson.error || `Image generation failed (${response.status})`);
+        }
+
+        if (!response.body) {
+          throw new Error('Missing image progress stream.');
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let latestProgress: ImageGenerationProgress = {
+          jobId: '',
+          stage: 'queued',
+          startedAt: now,
+          message: 'Starting Image Studio…',
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() ?? '';
+
+          for (const frame of frames) {
+            const line = frame
+              .split('\n')
+              .find((l) => l.startsWith('data: '));
+            if (!line) continue;
+            const rawJson = line.slice(6).trim();
+            if (!rawJson) continue;
+            const evt = JSON.parse(rawJson) as ImageGenerationProgress & {
+              image?: GeneratedImageRecord;
+            };
+
+            if (evt.stage === 'done' && evt.image) {
+              updateMessage(
+                targetChatId,
+                assistantMessage.id,
+                {
+                  content: `Generated image (${evt.image.model}, ${evt.image.width}×${evt.image.height}).`,
+                  generatedImage: evt.image,
+                  imageProgress: undefined,
+                },
+                true
+              );
+              setImageEditTarget(null);
+            } else if (evt.stage === 'cancelled') {
+              updateMessage(
+                targetChatId,
+                assistantMessage.id,
+                {
+                  content: 'Image generation cancelled.',
+                  imageProgress: undefined,
+                },
+                true
+              );
+            } else if (evt.stage === 'error') {
+              updateMessage(
+                targetChatId,
+                assistantMessage.id,
+                {
+                  content: evt.error || 'Image generation failed.',
+                  isError: true,
+                  imageProgress: undefined,
+                },
+                true
+              );
+            } else {
+              latestProgress = {
+                ...latestProgress,
+                ...evt,
+              };
+              updateMessage(
+                targetChatId,
+                assistantMessage.id,
+                {
+                  content: '',
+                  imageProgress: latestProgress,
+                },
+                false
+              );
+            }
+          }
+        }
+      } catch (err) {
+        updateMessage(
+          targetChatId,
+          assistantMessage.id,
+          {
+            content:
+              err instanceof Error ? err.message : 'Unable to generate image.',
+            isError: true,
+            imageProgress: undefined,
+          },
+          true
+        );
+      } finally {
+        setIsImageGenerating(false);
+        void refreshImageStatus();
+      }
+    },
+    [
+      activeChat,
+      addMessagesToChat,
+      createChatWithInitialMessages,
+      createId,
+      draftAttachments,
+      draftChatId,
+      isImageGenerating,
+      refreshImageStatus,
+      selectedModel,
+      showToast,
+      updateMessage,
+    ]
+  );
+
+  const handleCancelImageJob = useCallback((jobId: string) => {
+    void fetch(`/api/images/cancel/${encodeURIComponent(jobId)}`, {
+      method: 'POST',
+    }).catch(() => {});
+  }, []);
+
+  const handleEditGeneratedImage = useCallback((image: GeneratedImageRecord) => {
+    setImageEditTarget(image);
+    setPendingImages([]);
+    setImageMode(true);
+    setCurrentView('chat');
+  }, []);
+
+  const handleRegenerateImageVariation = useCallback(
+    (image: GeneratedImageRecord) => {
+      const freshSeed = Math.floor(Math.random() * 2147483647);
+      void runImageStudioRequest({
+        prompt: image.prompt,
+        useParentId: image.parentImageId || null,
+        seedOverride: freshSeed,
+      });
+    },
+    [runImageStudioRequest]
+  );
+
+  const handleInspectImageWithVision = useCallback(
+    async (image: GeneratedImageRecord) => {
+      try {
+        const res = await fetch(image.url);
+        if (!res.ok) throw new Error('Unable to load generated image.');
+        const blob = await res.blob();
+        const file = new File([blob], `kora-${image.id}.png`, {
+          type: blob.type || 'image/png',
+        });
+        const pending = await fileToPendingImage(file, createId());
+        setImageMode(false);
+        setImageEditTarget(null);
+        setCurrentView('chat');
+        setPendingImages((prev) => [...prev, pending]);
+        showToast('Attached generated image for Vision chat');
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Could not attach image for Vision.'
+        );
+      }
+    },
+    [createId, showToast]
+  );
+
   const handleSend = useCallback(
     async (prompt: string) => {
+      if (imageMode) {
+        const imagesForEdit = [...pendingImages];
+        const editTarget = imageEditTarget;
+        setPendingImages([]);
+        setVisionNotice(null);
+        await runImageStudioRequest({
+          prompt,
+          editTarget,
+          attachedImages: imagesForEdit,
+        });
+        return;
+      }
+
       const imagesToSend = [...pendingImages];
       const effectivePrompt =
         prompt.trim() || (imagesToSend.length > 0 ? 'Describe this image.' : '');
@@ -1158,12 +1488,22 @@ export function App() {
       <Sidebar
         chats={chats}
         activeChatId={activeChatId}
+        currentView={currentView}
         collapsed={sidebarCollapsed}
         theme={settings.theme}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
         onExpandSidebar={() => setSidebarCollapsed(false)}
         onNewChat={handleNewChat}
         onSelectChat={handleSelectChat}
+        onSelectView={(view) => {
+          setCurrentView(view);
+          if (view === 'images') {
+            setPreviewSelection(null);
+          }
+          if (window.innerWidth <= 768) {
+            setSidebarCollapsed(true);
+          }
+        }}
         onRenameChat={renameChat}
         onDeleteChat={handleDeleteChat}
         onToggleTheme={handleToggleTheme}
@@ -1173,6 +1513,28 @@ export function App() {
         }}
       />
 
+      {currentView === 'images' ? (
+        <ImagesGalleryView
+          settings={settings}
+          status={imageStatus}
+          sidebarCollapsed={sidebarCollapsed}
+          onOpenMobileSidebar={() => setSidebarCollapsed(false)}
+          onOpenImageSettings={() => {
+            setSettingsInitialTab('images');
+            setSettingsOpen(true);
+          }}
+          onStartGenerating={() => {
+            setCurrentView('chat');
+            setImageMode(true);
+          }}
+          onEditInChat={(img) => {
+            handleEditGeneratedImage(img);
+          }}
+          onRefreshStatus={() => {
+            void refreshImageStatus();
+          }}
+        />
+      ) : (
       <div className="workspace-split" ref={workspaceSplitRef}>
         <main
           className={`main-area ${isDraggingFiles ? 'dragging-files' : ''}`}
@@ -1244,6 +1606,12 @@ export function App() {
                 void handleConfirmToolCall(confirmationId, approved);
               }}
               onSwitchToThinkMode={() => handleChangeThinkingMode('think')}
+              onCancelImageJob={handleCancelImageJob}
+              onEditGeneratedImage={handleEditGeneratedImage}
+              onRegenerateImageVariation={handleRegenerateImageVariation}
+              onInspectImageWithVision={(img) => {
+                void handleInspectImageWithVision(img);
+              }}
             />
           ) : (
             <WelcomeScreen
@@ -1285,6 +1653,15 @@ export function App() {
             setSettingsInitialTab('tools');
             setSettingsOpen(true);
           }}
+          imageMode={imageMode}
+          onToggleImageMode={() => setImageMode((m) => !m)}
+          imageEditTarget={imageEditTarget}
+          onClearImageEditTarget={() => setImageEditTarget(null)}
+          imageStatus={imageStatus}
+          onOpenImageSettings={() => {
+            setSettingsInitialTab('images');
+            setSettingsOpen(true);
+          }}
           onVoiceError={(msg) => setRagNotice(msg)}
           onChangeThinkingMode={handleChangeThinkingMode}
           onSend={(p) => {
@@ -1312,6 +1689,7 @@ export function App() {
           </>
         )}
       </div>
+      )}
 
       <SettingsModal
         open={settingsOpen}
@@ -1320,6 +1698,10 @@ export function App() {
         savedExamples={savedExamples}
         memories={memories}
         mcpServers={mcpServers}
+        imageStatus={imageStatus}
+        onRefreshImageStatus={() => {
+          void refreshImageStatus();
+        }}
         onUpdateSettings={updateSettings}
         onResetSystemPrompt={resetSystemPrompt}
         onRemoveTrainingExample={(id) => {

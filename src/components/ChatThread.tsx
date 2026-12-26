@@ -16,7 +16,14 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { ChatImage, Message, RagSource, ToolTraceItem } from '../types';
+import type {
+  ChatImage,
+  GeneratedImageRecord,
+  Message,
+  RagSource,
+  ToolTraceItem,
+} from '../types';
+import { GeneratedImageCard } from './GeneratedImageCard';
 import { KoraLogo } from './KoraLogo';
 import { MarkdownContent, type PreviewTriggerInfo } from './MarkdownContent';
 
@@ -34,6 +41,10 @@ interface ChatThreadProps {
   onPreviewCode: (info: PreviewTriggerInfo) => void;
   onConfirmToolCall?: (confirmationId: string, approved: boolean) => void;
   onSwitchToThinkMode?: () => void;
+  onCancelImageJob?: (jobId: string) => void;
+  onEditGeneratedImage?: (image: GeneratedImageRecord) => void;
+  onRegenerateImageVariation?: (image: GeneratedImageRecord) => void;
+  onInspectImageWithVision?: (image: GeneratedImageRecord) => void;
 }
 
 function UserMessageRow({
@@ -551,6 +562,10 @@ export function ChatThread({
   onPreviewCode,
   onConfirmToolCall,
   onSwitchToThinkMode,
+  onCancelImageJob,
+  onEditGeneratedImage,
+  onRegenerateImageVariation,
+  onInspectImageWithVision,
 }: ChatThreadProps) {
   const isAnyStreaming = streamingMessageId !== null;
   const [lightboxImage, setLightboxImage] = useState<ChatImage | null>(null);
@@ -623,7 +638,16 @@ export function ChatThread({
                 </div>
               )}
 
-              {message.isError ? (
+              {(message.generatedImage || message.imageProgress) ? (
+                <GeneratedImageCard
+                  generatedImage={message.generatedImage}
+                  progress={message.imageProgress}
+                  onCancelJob={onCancelImageJob}
+                  onEditImage={(img) => onEditGeneratedImage?.(img)}
+                  onRegenerateVariation={(img) => onRegenerateImageVariation?.(img)}
+                  onInspectWithVision={(img) => onInspectImageWithVision?.(img)}
+                />
+              ) : message.isError ? (
                 <div className="assistant-error">{message.content}</div>
               ) : message.content ? (
                 <MarkdownContent
@@ -643,7 +667,10 @@ export function ChatThread({
                 <SourcesPill sources={message.sources} />
               )}
 
-              {!isStreamingThis && (message.content || message.isError) && (
+              {!isStreamingThis &&
+                !message.generatedImage &&
+                !message.imageProgress &&
+                (message.content || message.isError) && (
                 <AssistantActions
                   content={message.content}
                   isSavedForTraining={savedTrainingIds.has(message.id)}

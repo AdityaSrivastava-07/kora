@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-VERSION="${KORA_VERSION:-1.0.0}"
+VERSION="${KORA_VERSION:-1.1.0}"
 ARCH="${KORA_ARCH:-arm64}"
 # NOTE: When cutting a new release tag, also update DEFAULT_RELEASE fallback constants
 # in website/src/config/release.ts to match DMG_NAME / ZIP_NAME and the new tag.

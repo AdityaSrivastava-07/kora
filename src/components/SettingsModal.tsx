@@ -7,12 +7,14 @@ import {
   Download,
   FolderArchive,
   FolderOpen,
+  Image as ImageIcon,
   Loader2,
   Mic,
   Pencil,
   Plug,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Square,
   Trash2,
   Upload,
@@ -20,6 +22,11 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  GeminiImageSize,
+  ImageAspectRatio,
+  ImageProvider,
+  ImageQualityPreset,
+  ImageStudioStatus,
   KoraSettings,
   McpServerView,
   McpTransportType,
@@ -31,7 +38,7 @@ import type {
 } from '../types';
 import type { McpServerInput } from '../hooks/useMcpServers';
 
-export type SettingsTab = 'general' | 'memory' | 'tools' | 'voice' | 'data';
+export type SettingsTab = 'general' | 'images' | 'memory' | 'tools' | 'voice' | 'data';
 
 interface SettingsModalProps {
   open: boolean;
@@ -40,6 +47,8 @@ interface SettingsModalProps {
   savedExamples: TrainingExample[];
   memories: MemoryItem[];
   mcpServers: McpServerView[];
+  imageStatus?: ImageStudioStatus | null;
+  onRefreshImageStatus?: () => void;
   onUpdateSettings: (patch: Partial<KoraSettings>) => void;
   onResetSystemPrompt: () => void;
   onRemoveTrainingExample: (messageId: string) => void;
@@ -148,6 +157,8 @@ export function SettingsModal({
   savedExamples,
   memories,
   mcpServers,
+  imageStatus: externalImageStatus,
+  onRefreshImageStatus,
   onUpdateSettings,
   onResetSystemPrompt,
   onRemoveTrainingExample,
@@ -217,6 +228,25 @@ export function SettingsModal({
   const testAudioRef = useRef<HTMLAudioElement | null>(null);
   const testUrlRef = useRef<string | null>(null);
 
+  // Image Studio state
+  const [localImageStatus, setLocalImageStatus] = useState<ImageStudioStatus | null>(null);
+  const [loadingImageStatus, setLoadingImageStatus] = useState(false);
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState('');
+  const [geminiKeyMsg, setGeminiKeyMsg] = useState<string | null>(null);
+  const imageStatus = localImageStatus || externalImageStatus || null;
+
+  const fetchImageStatus = () => {
+    setLoadingImageStatus(true);
+    void fetch('/api/images/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: ImageStudioStatus | null) => {
+        if (d) setLocalImageStatus(d);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingImageStatus(false));
+    onRefreshImageStatus?.();
+  };
+
   const fetchVoiceStatus = () => {
     setLoadingVoiceStatus(true);
     void fetch('/api/voice/status')
@@ -248,6 +278,9 @@ export function SettingsModal({
   useEffect(() => {
     if (open && activeTab === 'voice') {
       fetchVoiceStatus();
+    }
+    if (open && activeTab === 'images') {
+      fetchImageStatus();
     }
   }, [open, activeTab, settings.voiceSttModelPath]);
 
@@ -354,6 +387,18 @@ export function SettingsModal({
             onClick={() => setActiveTab('general')}
           >
             General
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'images'}
+            className={`settings-tab-btn ${activeTab === 'images' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('images');
+              fetchImageStatus();
+            }}
+          >
+            Image Studio
           </button>
           <button
             type="button"
@@ -1536,6 +1581,429 @@ export function SettingsModal({
                   </button>
                 </div>
               </div>
+            </div>
+          )}
+
+          {activeTab === 'images' && (
+            <div className="tools-settings-stack">
+              <div className="tools-settings-card">
+                <div className="settings-field-header">
+                  <span className="settings-label">
+                    <ImageIcon size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+                    Local Runtime (mflux / Apple Silicon MLX)
+                  </span>
+                  <button
+                    type="button"
+                    className="settings-reset-link"
+                    onClick={fetchImageStatus}
+                  >
+                    {loadingImageStatus ? 'Checking…' : 'Refresh'}
+                  </button>
+                </div>
+
+                <div className="voice-status-box">
+                  <div className="voice-status-row">
+                    <span>mflux CLI:</span>
+                    <span className={imageStatus?.mfluxInstalled ? 'voice-ok' : 'voice-warn'}>
+                      {imageStatus?.mfluxInstalled
+                        ? `Installed${imageStatus.mfluxVersion ? ` (v${imageStatus.mfluxVersion})` : ''}`
+                        : 'Not detected (install via uv tool install mflux)'}
+                    </span>
+                  </div>
+                  {imageStatus && (
+                    <div className="voice-status-row">
+                      <span>Unified Memory:</span>
+                      <span>
+                        {imageStatus.totalRamGb} GB
+                        {imageStatus.totalRamGb <= 16
+                          ? ' · 16 GB tuning active (Q4 + Low-RAM)'
+                          : ' · High memory headroom'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <label className="mcp-field-label">
+                  <span>Active Image Provider</span>
+                  <select
+                    className="tools-text-input"
+                    value={settings.imageProvider}
+                    onChange={(e) =>
+                      onUpdateSettings({ imageProvider: e.target.value as ImageProvider })
+                    }
+                  >
+                    <option value="local-mflux">
+                      Local mflux (100% Offline Apple Silicon)
+                    </option>
+                    <option value="gemini-api">
+                      Gemini Nano Banana 3 (Cloud BYOK · Paid Tier)
+                    </option>
+                  </select>
+                </label>
+              </div>
+
+              {settings.imageProvider === 'local-mflux' ? (
+                <div className="tools-settings-card">
+                  <div className="settings-field-header">
+                    <span className="settings-label">Model &amp; 16 GB Memory Tuning</span>
+                  </div>
+
+                  <label className="mcp-field-label">
+                    <span>Model Preset or HuggingFace Repo</span>
+                    <select
+                      className="tools-text-input"
+                      value={
+                        settings.imageModel === 'mflux-community/flux2-klein-4b-mflux-q4' ||
+                        settings.imageModel === 'z-image-turbo' ||
+                        settings.imageModel === 'flux3-image-klein'
+                          ? settings.imageModel
+                          : '__custom__'
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '__custom__') {
+                          onUpdateSettings({
+                            imageModel: 'flux2-klein-4b',
+                            imageBaseModel: 'flux2-klein-4b',
+                          });
+                        } else if (val === 'mflux-community/flux2-klein-4b-mflux-q4') {
+                          onUpdateSettings({
+                            imageModel: 'mflux-community/flux2-klein-4b-mflux-q4',
+                            imageBaseModel: 'flux2-klein-4b',
+                            imageSteps: 4,
+                          });
+                        } else {
+                          const defaultSteps =
+                            val === 'z-image-turbo' ? 9 : val === 'flux3-image-klein' ? 16 : 4;
+                          onUpdateSettings({
+                            imageModel: val,
+                            imageBaseModel: val,
+                            imageSteps: defaultSteps,
+                          });
+                        }
+                      }}
+                    >
+                      <option value="mflux-community/flux2-klein-4b-mflux-q4">
+                        FLUX.2 Klein 4B (Q4 Pre-quantized) — Generate + Edit (Default · 16 GB)
+                      </option>
+                      <option value="z-image-turbo">
+                        Z-Image Turbo (6B) — Fast Text-to-Image (16 GB)
+                      </option>
+                      <option value="flux3-image-klein">
+                        FLUX 3 Image Klein — Generate + Edit (Requires 24 GB+ RAM)
+                      </option>
+                      <option value="__custom__">Custom Local Path / HuggingFace Repo</option>
+                    </select>
+                  </label>
+
+                  {settings.imageModel !== 'mflux-community/flux2-klein-4b-mflux-q4' &&
+                    settings.imageModel !== 'z-image-turbo' &&
+                    settings.imageModel !== 'flux3-image-klein' && (
+                      <div className="mcp-grid-2">
+                        <label className="mcp-field-label">
+                          <span>Custom Model Path / Repo</span>
+                          <input
+                            type="text"
+                            className="tools-text-input"
+                            value={settings.imageModel}
+                            onChange={(e) =>
+                              onUpdateSettings({ imageModel: e.target.value })
+                            }
+                            placeholder="mflux-community/flux2-klein-4b-mflux-q4"
+                          />
+                        </label>
+                        <label className="mcp-field-label">
+                          <span>--base-model</span>
+                          <select
+                            className="tools-text-input"
+                            value={settings.imageBaseModel}
+                            onChange={(e) =>
+                              onUpdateSettings({ imageBaseModel: e.target.value })
+                            }
+                          >
+                            <option value="flux2-klein-4b">flux2-klein-4b</option>
+                            <option value="z-image-turbo">z-image-turbo</option>
+                            <option value="flux3-image-klein">flux3-image-klein</option>
+                          </select>
+                        </label>
+                      </div>
+                    )}
+
+                  <div className="mcp-grid-2">
+                    <label className="mcp-field-label">
+                      <span>Quantization (-q)</span>
+                      <select
+                        className="tools-text-input"
+                        value={settings.imageQuantize}
+                        onChange={(e) =>
+                          onUpdateSettings({ imageQuantize: Number(e.target.value) })
+                        }
+                      >
+                        <option value={4}>4-bit (Recommended for 16 GB)</option>
+                        <option value={8}>8-bit (Higher quality)</option>
+                        <option value={0}>Full precision (None)</option>
+                      </select>
+                    </label>
+
+                    <label className="mcp-field-label">
+                      <span>Default Quality</span>
+                      <select
+                        className="tools-text-input"
+                        value={settings.imageQualityPreset}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            imageQualityPreset: e.target.value as ImageQualityPreset,
+                          })
+                        }
+                      >
+                        <option value="draft">Draft (512px)</option>
+                        <option value="balanced">Balanced (768px)</option>
+                        <option value="sharp">Sharp (1024px)</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="mcp-grid-2">
+                    <label className="mcp-field-label">
+                      <span>Default Aspect Ratio</span>
+                      <select
+                        className="tools-text-input"
+                        value={settings.imageAspectRatio}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            imageAspectRatio: e.target.value as ImageAspectRatio,
+                          })
+                        }
+                      >
+                        <option value="1:1">1:1 Square</option>
+                        <option value="16:9">16:9 Landscape</option>
+                        <option value="9:16">9:16 Portrait</option>
+                        <option value="4:3">4:3 Photo</option>
+                        <option value="3:4">3:4 Editorial</option>
+                      </select>
+                    </label>
+
+                    <label className="mcp-field-label">
+                      <span>Steps ({settings.imageSteps})</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        className="tools-text-input"
+                        value={settings.imageSteps}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            imageSteps: Math.max(1, Math.min(50, Number(e.target.value) || 4)),
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+
+                  <div className="mcp-grid-2">
+                    <label className="mcp-field-label">
+                      <span>MLX Cache Limit (GB)</span>
+                      <input
+                        type="number"
+                        min={2}
+                        max={64}
+                        className="tools-text-input"
+                        value={settings.imageMlxCacheLimitGb}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            imageMlxCacheLimitGb: Math.max(
+                              2,
+                              Math.min(64, Number(e.target.value) || 8)
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+
+                    <label className="mcp-field-label">
+                      <span>VAE Tile Size (FLUX.2)</span>
+                      <select
+                        className="tools-text-input"
+                        value={settings.imageVaeTileSize ?? ''}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            imageVaeTileSize: e.target.value ? Number(e.target.value) : null,
+                          })
+                        }
+                      >
+                        <option value="">Off</option>
+                        <option value="512">512px</option>
+                        <option value="256">256px (Ultra low memory)</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="settings-toggle-row">
+                    <div className="settings-toggle-info">
+                      <span className="settings-label">Low-RAM Mode (--low-ram)</span>
+                      <span className="settings-helper">
+                        Prevents memory spikes on 16 GB unified memory Macs (enabled by default)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.imageLowRam}
+                      className={`settings-switch mini ${settings.imageLowRam ? 'on' : ''}`}
+                      onClick={() => onUpdateSettings({ imageLowRam: !settings.imageLowRam })}
+                    >
+                      <span className="settings-switch-thumb" />
+                    </button>
+                  </div>
+
+                  <div className="settings-toggle-row">
+                    <div className="settings-toggle-info">
+                      <span className="settings-label">Small Text Encoder (--small-text-encoder)</span>
+                      <span className="settings-helper">
+                        Uses compact Qwen3-0.6B encoder (recommended for 16 GB; reuses cached weights)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.imageSmallTextEncoder}
+                      className={`settings-switch mini ${
+                        settings.imageSmallTextEncoder ? 'on' : ''
+                      }`}
+                      onClick={() =>
+                        onUpdateSettings({
+                          imageSmallTextEncoder: !settings.imageSmallTextEncoder,
+                        })
+                      }
+                    >
+                      <span className="settings-switch-thumb" />
+                    </button>
+                  </div>
+
+                  <div className="settings-toggle-row">
+                    <div className="settings-toggle-info">
+                      <span className="settings-label">Small VAE Decoder (--small-decoder)</span>
+                      <span className="settings-helper">
+                        Uses lightweight FLUX.2 decoder (recommended for 16 GB; reuses cached weights)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.imageSmallDecoder}
+                      className={`settings-switch mini ${
+                        settings.imageSmallDecoder ? 'on' : ''
+                      }`}
+                      onClick={() =>
+                        onUpdateSettings({
+                          imageSmallDecoder: !settings.imageSmallDecoder,
+                        })
+                      }
+                    >
+                      <span className="settings-switch-thumb" />
+                    </button>
+                  </div>
+
+                  <div className="settings-toggle-row">
+                    <div className="settings-toggle-info">
+                      <span className="settings-label">Strip PNG Prompt Metadata (--no-exif)</span>
+                      <span className="settings-helper">
+                        Keep saved PNGs clean of embedded prompt &amp; seed EXIF chunks
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.imageNoExif}
+                      className={`settings-switch mini ${settings.imageNoExif ? 'on' : ''}`}
+                      onClick={() => onUpdateSettings({ imageNoExif: !settings.imageNoExif })}
+                    >
+                      <span className="settings-switch-thumb" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="tools-settings-card">
+                  <div className="settings-field-header">
+                    <span className="settings-label">
+                      <ShieldCheck size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+                      Gemini Nano Banana 3 (Optional BYOK)
+                    </span>
+                    {settings.geminiKeyConfigured && (
+                      <span className="tools-count-badge">Key saved</span>
+                    )}
+                  </div>
+                  <div className="settings-helper">
+                    Disabled by default. Paid tier required in Google AI Studio (zero free tier).
+                    Prompts and reference images are sent to Google only when this provider is
+                    explicitly active.
+                  </div>
+
+                  <label className="mcp-field-label">
+                    <span>
+                      Gemini API Key{' '}
+                      {settings.geminiKeyConfigured
+                        ? '(stored securely on backend — enter new key to replace)'
+                        : ''}
+                    </span>
+                    <div className="tools-inline-controls">
+                      <input
+                        type="password"
+                        className="tools-text-input"
+                        value={geminiKeyDraft}
+                        onChange={(e) => setGeminiKeyDraft(e.target.value)}
+                        placeholder={
+                          settings.geminiKeyConfigured
+                            ? '••••••••••••••••••••'
+                            : 'Paste AIza... key'
+                        }
+                        autoComplete="off"
+                      />
+                      <button
+                        type="button"
+                        className="training-btn secondary"
+                        disabled={!geminiKeyDraft.trim()}
+                        onClick={() => {
+                          onUpdateSettings({ geminiApiKey: geminiKeyDraft.trim() });
+                          setGeminiKeyDraft('');
+                          setGeminiKeyMsg('API key saved locally to kora.db.');
+                        }}
+                      >
+                        Save
+                      </button>
+                      {settings.geminiKeyConfigured && (
+                        <button
+                          type="button"
+                          className="training-btn secondary"
+                          onClick={() => {
+                            onUpdateSettings({ clearGeminiApiKey: true });
+                            setGeminiKeyMsg('API key cleared.');
+                          }}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </label>
+                  {geminiKeyMsg && <div className="settings-helper">{geminiKeyMsg}</div>}
+
+                  <label className="mcp-field-label">
+                    <span>Output Resolution (gemini-nano-banana-3)</span>
+                    <select
+                      className="tools-text-input"
+                      value={settings.geminiImageSize}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          geminiImageSize: e.target.value as GeminiImageSize,
+                        })
+                      }
+                    >
+                      <option value="1K">1K (~1024px)</option>
+                      <option value="2K">2K (~2048px)</option>
+                    </select>
+                  </label>
+                </div>
+              )}
             </div>
           )}
 

@@ -253,10 +253,178 @@ npm install
               ['"Kora is damaged" or Gatekeeper block', 'Run xattr -cr /Applications/Kora.app because community releases are ad-hoc signed.'],
               ['ERR_CONNECTION_REFUSED on launch', 'Check ~/.kora/kora.log. Verify Node.js 20+ is installed (brew install node) and port 3001 is free.'],
               ['EADDRINUSE: address already in use :::3001', 'Run ./scripts/stop-kora.sh or lsof -i :3001 and stop the existing process.'],
+              ['mflux-generate-flux2: command not found', 'Run uv tool update-shell (writes ~/.zshenv) and then source ~/.zshenv. Kora.app automatically checks ~/.local/bin even from Finder.'],
+              ['Slow or reset HF Xet download (Connection reset by peer on text_encoder/0.safetensors)', 'Plug into AC power, enable Small Text Encoder in Settings → Image Studio (cuts ~2.13 GB download/memory), or retry with HF_HUB_DISABLE_XET=1.'],
+              ['Where to inspect raw Image Studio failures', 'Open ~/.kora/logs/image-studio-last.log (or temp-dir fallback if home logs dir is unavailable) to view the exact mflux command, stderr, and exit code.'],
               ['"whisper-cli was not found"', 'Install whisper.cpp (brew install whisper-cpp) and place ggml-base.en.bin in ~/.kora/models/.'],
               ['Microphone permission denied in Kora.app', 'Check System Settings → Privacy & Security → Microphone and ensure Kora is allowed.'],
               ['sqlite-vec warning on startup', 'Kora automatically falls back to float32 BLOB cosine similarity—hybrid RAG continues working cleanly.'],
               ['Kokoro TTS unavailable offline', 'Kora automatically falls back to macOS say and emits an X-Kora-TTS-Fallback notice. Cache Kokoro weights once via Settings → Voice.'],
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'image-studio',
+    title: 'Image Studio (Offline MLX & Editing)',
+    category: 'Capabilities',
+    summary:
+      'Generate and iteratively edit images 100% locally on Apple Silicon using mflux v0.25+, with verified Ollama unload, small encoder/decoder toggles, and multi-turn edit chains.',
+    sections: [
+      {
+        id: 'local-mflux-setup',
+        heading: 'Local mflux Setup (Apple Silicon)',
+        blocks: [
+          {
+            type: 'paragraph',
+            text: 'Kora Image Studio runs 100% locally using mflux v0.25+ on Apple Silicon (MLX). No cloud account or API key is required for local generation or multi-turn image editing.',
+          },
+          {
+            type: 'code',
+            language: 'bash',
+            label: 'Install mflux CLI via uv',
+            code: `brew install uv
+uv tool install --upgrade mflux
+uv tool update-shell
+source ~/.zshenv
+# Verify available binaries (~/.local/bin/mflux-generate-flux2)
+which mflux-generate-flux2 mflux-generate-flux2-edit`,
+          },
+          {
+            type: 'callout',
+            tone: 'tip',
+            title: 'Automatic Finder-Safe PATH Discovery',
+            text: 'Kora resolves mflux binaries across ~/.local/bin, /opt/homebrew/bin, /usr/local/bin, and $PATH automatically—so Kora.app finds uv tool binaries even when launched from Finder, Spotlight, or the Dock.',
+          },
+        ],
+      },
+      {
+        id: 'wired-cli-flags',
+        heading: 'Wired mflux CLI Flags & Small Encoder / Decoder',
+        blocks: [
+          {
+            type: 'paragraph',
+            text: 'By default Kora invokes mflux-generate-flux2 (or mflux-generate-flux2-edit when reference images are attached) with --model mflux-community/flux2-klein-4b-mflux-q4 --base-model flux2-klein-4b, --steps 4, --guidance 1.0, --low-ram, --mlx-cache-limit-gb 8, --prompt-file, and --no-exif.',
+          },
+          {
+            type: 'table',
+            headers: ['Toggle / Flag', 'Default', 'Impact on 16 GB Apple Silicon'],
+            rows: [
+              ['Small Text Encoder (--small-text-encoder)', 'ON (true)', 'Saves ~2.13 GB of download/memory footprint vs full encoder (256-token prompt cap).'],
+              ['Small VAE Decoder (--small-decoder)', 'ON (true)', 'Reduces peak VAE decode RAM pressure during generation and editing.'],
+              ['Low-RAM (--low-ram)', 'ON (true)', 'Frees intermediate weights between pipeline stages.'],
+              ['Strip EXIF (--no-exif)', 'ON (true)', 'Prevents prompt/seed metadata from being embedded in exported PNGs.'],
+            ],
+          },
+          {
+            type: 'callout',
+            tone: 'info',
+            title: 'Existing Database Upgrade Note',
+            text: 'If you upgraded from an earlier local DB created before these defaults were enabled, open Settings → Image Studio and flip both Small Text Encoder and Small VAE Decoder ON manually.',
+          },
+        ],
+      },
+      {
+        id: 'models-and-16gb-tuning',
+        heading: 'Models, Memory Unload & Smoke-Test Timings',
+        blocks: [
+          {
+            type: 'table',
+            headers: ['Model', 'Capabilities', 'Memory Notes'],
+            rows: [
+              ['mflux-community/flux2-klein-4b-mflux-q4 (--base-model flux2-klein-4b)', 'Generate + Multi-turn Edit', 'Default 4-bit quantized model tuned for 16 GB Apple Silicon Macs (4 steps, --guidance 1.0).'],
+              ['z-image-turbo', 'Fast Text-to-Image', '6B turbo model (9 default steps); supports --small-text-encoder. Does not support image editing.'],
+              ['flux3-image-klein', 'Generate + Multi-turn Edit', '16 default steps; requires 24 GB+ unified memory for smooth execution.'],
+            ],
+          },
+          {
+            type: 'paragraph',
+            text: 'Before spawning mflux, Kora unloads active Ollama models via POST /api/generate (keep_alive: 0), polls GET /api/ps for up to 6 seconds with an ollama stop <model> fallback, and enforces a 409 single-job lock so a 9.5 GB LLM and diffusion weights never collide in 16 GB unified memory.',
+          },
+          {
+            type: 'callout',
+            tone: 'info',
+            title: 'Observed Local Benchmarks (M4 · 16 GB · 512×512 Draft)',
+            text: 'With Small Text Encoder + Small VAE Decoder enabled at 4 steps: ~23 s generate, ~40 s edit. Actual times vary with resolution, cache state, power mode, and background apps. Raw CLI logs are saved to ~/.kora/logs/image-studio-last.log.',
+          },
+        ],
+      },
+      {
+        id: 'multi-turn-editing',
+        heading: 'Multi-Turn Editing, Compare & Lineage',
+        blocks: [
+          {
+            type: 'list',
+            items: [
+              'Prompt Bar Mode: Toggle Image inside PromptBar.tsx to choose Aspect Ratio (1:1, 16:9, 9:16, 4:3, 3:4), Quality (Draft 512 / Balanced 768 / Sharp 1024), optional Ollama Enhance prompt refinement, Seed, and Low-RAM.',
+              'Iterative Edits & Lineage: Click Edit on any generated card (or attach/paste an image while Image mode is active) to invoke mflux-generate-flux2-edit --image-paths and track parent-child chains via /api/images/chain/:id.',
+              'GeneratedImageCard Controls: Live SSE progress stages, 1 s elapsed timer, Cancel (process-group SIGTERM → SIGKILL), lightbox, Variation, draggable Before/After Compare slider, Inspect metadata, Copy Prompt, Download PNG, and Ask Vision handoff.',
+              'Images Gallery: Browse, search, inspect, and delete all creations in the sidebar Images tab (backed by the generated_images table in data/kora.db).',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'gemini-byok',
+        heading: 'Optional Gemini Nano Banana 3 (BYOK)',
+        blocks: [
+          {
+            type: 'callout',
+            tone: 'warning',
+            title: 'Disabled by Default — Paid Tier Only',
+            text: 'gemini-nano-banana-3 is strictly opt-in under Settings → Image Studio (imageProvider defaults to local-mflux). Google AI Studio requires a paid API tier for Gemini Nano Banana 3 image generation, and enabling it sends prompts and reference images to Google servers.',
+          },
+          {
+            type: 'paragraph',
+            text: 'When configured, your API key is stored write-only inside data/kora.db (never returned in settings GET payloads) and sent solely via the x-goog-api-key header when Gemini Nano Banana 3 is selected as the active provider.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'changelog',
+    title: 'Changelog (v1.1.0 & v1.0.0)',
+    category: 'Reference',
+    summary: 'Complete release history for Kora, synced with CHANGELOG.md.',
+    sections: [
+      {
+        id: 'v1-1-0',
+        heading: 'v1.1.0 — 2026-12-21',
+        blocks: [
+          {
+            type: 'paragraph',
+            text: 'Introduces offline-first Image Studio on Apple Silicon via mflux v0.25+, directional Light/Dark theme pulse transitions, and documentation portal upgrades.',
+          },
+          {
+            type: 'list',
+            items: [
+              'Added: Image Studio (mflux-generate-flux2 / mflux-generate-flux2-edit with --model mflux-community/flux2-klein-4b-mflux-q4 --base-model flux2-klein-4b), inline Image mode pill in PromptBar.tsx, GeneratedImageCard.tsx with SSE stages + 1 s timer + Cancel + Before/After Compare + lineage (/api/images/chain/:id), ImagesGalleryView.tsx sidebar tab, and Image Studio tab in SettingsModal.tsx.',
+              'Added: generated_images SQLite table + indexes + CRUD/chain methods, ~/.kora/logs/image-studio-last.log debug stream, optional disabled-by-default Gemini Nano Banana 3 BYOK, directional toggleThemeWithPulse.ts transition across app and website, IntroLoader, pinned floating PillNav with full-bleed circular logo mark, and download helper toast.',
+              'Changed: Verified Ollama unload (POST /api/generate keep_alive: 0 + GET /api/ps polling up to 6 s + ollama stop fallback), defaulted imageSmallTextEncoder and imageSmallDecoder to true, Finder-safe mflux binary discovery (~/.local/bin, /opt/homebrew/bin, /usr/local/bin, $PATH), and primary docs URL set to https://kora-mac.vercel.app (mirror: GitHub Pages).',
+              'Fixed: Filtered noisy HF Hub warnings and raw tqdm bars (isNoisyHfWarningLine, classifyMfluxProgressLine, extractMfluxError), detached process-group cancel (-child.pid SIGTERM → 1500 ms → SIGKILL) wired into shutdownGracefully, and pinned PillNav + theme-pulse-switching snapshot guard.',
+              'Security: --prompt-file passing, --no-exif default, spawn arg arrays (no shell), fs.realpathSync confinement on image routes, 409 single-job lock, and strict offline default.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'v1-0-0',
+        heading: 'v1.0.0 — 2026-12-19',
+        blocks: [
+          {
+            type: 'paragraph',
+            text: 'Initial open-source release of Kora for macOS Apple Silicon.',
+          },
+          {
+            type: 'list',
+            items: [
+              'Native Swift WKWebView macOS shell (Kora.app), dark/light UI, and streaming NDJSON proxy.',
+              'Fast / Think reasoning toggle, multimodal Vision input, SQLite WAL + FTS5 + sqlite-vec Hybrid RRF RAG, and persistent cross-chat Memory.',
+              'Sandboxed Live Preview Canvas (sandbox="allow-scripts allow-forms" + offline CSP), built-in local tools, and @modelcontextprotocol/client v2 host.',
+              'Offline Voice (whisper.cpp STT + macOS say / Kokoro-82M TTS), MLX LoRA dataset curation, and standalone docs portal.',
             ],
           },
         ],

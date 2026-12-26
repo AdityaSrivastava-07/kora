@@ -40,7 +40,8 @@ export const DOC_GUIDES_PART1: DocGuide[] = [
   └── spawns & connects to http://127.0.0.1:3001
         ├── Local Node.js Server (server/index.js)
         │     ├── Ollama Streaming Proxy & Agent Loop (http://localhost:11434)
-        │     ├── SQLite Store (data/kora.db · FTS5 + sqlite-vec)
+        │     ├── Image Studio (server/imageGen.js · mflux v0.25+ MLX)
+        │     ├── SQLite Store (data/kora.db · FTS5 + sqlite-vec + generated_images)
         │     ├── Hybrid RAG Pipeline (server/rag.js · nomic-embed-text)
         │     ├── Built-in Tools & MCP v2 Client (server/mcpManager.js)
         │     ├── Offline Voice Engine (whisper-cli + say / kokoro-js)
@@ -58,7 +59,8 @@ export const DOC_GUIDES_PART1: DocGuide[] = [
             rows: [
               ['macos/KoraApp.swift', 'Native NSWindow, menu bar, file panels, WKDownloadDelegate, and mic permissions'],
               ['server/index.js', 'Local HTTP server, Ollama proxy, static dist/ server, and REST API endpoints'],
-              ['server/db.js', 'SQLite WAL initialization, FTS5 triggers, sqlite-vec tables, settings, memories, MCP configs'],
+              ['server/imageGen.js', 'Offline mflux Image Studio runner, Ollama /api/ps unload, SSE progress, process-group cancel, and optional Gemini BYOK'],
+              ['server/db.js', 'SQLite WAL initialization, FTS5 triggers, sqlite-vec tables, generated_images lineage, settings, memories, MCP configs'],
               ['server/tools/ & mcpManager.js', 'Modular local tools (math, time, notes, macOS events, SearXNG) + MCP v2 client host'],
               ['server/voice.js', 'whisper.cpp transcription handler + dual macOS say / Kokoro-82M speech synthesizer'],
               ['src/', 'React + TypeScript frontend UI, Live Preview Canvas, and audio capture utilities'],
@@ -102,8 +104,8 @@ export const DOC_GUIDES_PART1: DocGuide[] = [
               ['Operating System', 'macOS 12.0 Monterey+', 'macOS 14+ Sonoma / Sequoia'],
               ['Architecture', 'Apple Silicon (M1 / arm64)', 'Apple Silicon M2 / M3 / M4'],
               ['Unified Memory', '16 GB RAM (single ~4.7 GB–9.5 GB LLM)', '24 GB+ RAM (larger multimodal sessions)'],
-              ['Free Disk Space', '8 GB (for base models & runtime)', '20 GB+ (for Gemma 4 + Whisper + MLX LoRA)'],
-              ['Required Runtimes', 'Ollama + Node.js 20+', 'Ollama latest + Node.js 24 + whisper-cpp'],
+              ['Free Disk Space', '8 GB (for base models & runtime)', '20–30 GB+ (Gemma 4 + Whisper + mflux cache)'],
+              ['Required Runtimes', 'Ollama + Node.js 20+', 'Ollama latest + Node.js 24 + whisper-cpp + uv/mflux (optional Image Studio)'],
             ],
           },
         ],

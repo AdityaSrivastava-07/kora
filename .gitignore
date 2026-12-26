@@ -8,6 +8,8 @@ data/*.pre-audit.*
 data/training_data.jsonl
 data/training_index.json
 data/mlx-export/
+data/images/
+*.generated.png
 .kora-rag/
 uploads/
 logs/

@@ -25,6 +25,24 @@ export const DEFAULT_SETTINGS: KoraSettings = {
   voiceTtsVoice: '',
   voiceTtsSpeed: 1.0,
   voiceAutoRead: false,
+  imageProvider: 'local-mflux',
+  imageModel: 'mflux-community/flux2-klein-4b-mflux-q4',
+  imageBaseModel: 'flux2-klein-4b',
+  imageQuantize: 4,
+  imageQualityPreset: 'balanced',
+  imageAspectRatio: '1:1',
+  imageSteps: 4,
+  imageSeed: null,
+  imageLowRam: true,
+  imageVaeTileSize: null,
+  imageMlxCacheLimitGb: 8,
+  imageSmallTextEncoder: true,
+  imageSmallDecoder: true,
+  imageNoExif: true,
+  imageEnhancePrompt: false,
+  geminiApiKey: '',
+  geminiKeyConfigured: false,
+  geminiImageSize: '1K',
 };
 
 function clampTemperature(value: number): number {
@@ -110,6 +128,69 @@ function normalizeSettings(raw: Partial<KoraSettings> | undefined): KoraSettings
       typeof raw?.voiceAutoRead === 'boolean'
         ? raw.voiceAutoRead
         : DEFAULT_SETTINGS.voiceAutoRead,
+    imageProvider: raw?.imageProvider === 'gemini-api' ? 'gemini-api' : 'local-mflux',
+    imageModel:
+      typeof raw?.imageModel === 'string' && raw.imageModel.trim()
+        ? raw.imageModel.trim()
+        : DEFAULT_SETTINGS.imageModel,
+    imageBaseModel:
+      typeof raw?.imageBaseModel === 'string' && raw.imageBaseModel.trim()
+        ? raw.imageBaseModel.trim()
+        : DEFAULT_SETTINGS.imageBaseModel,
+    imageQuantize:
+      raw?.imageQuantize === 0 || raw?.imageQuantize === 4 || raw?.imageQuantize === 8
+        ? raw.imageQuantize
+        : DEFAULT_SETTINGS.imageQuantize,
+    imageQualityPreset:
+      raw?.imageQualityPreset === 'draft' || raw?.imageQualityPreset === 'sharp'
+        ? raw.imageQualityPreset
+        : 'balanced',
+    imageAspectRatio:
+      raw?.imageAspectRatio === '16:9' ||
+      raw?.imageAspectRatio === '9:16' ||
+      raw?.imageAspectRatio === '4:3' ||
+      raw?.imageAspectRatio === '3:4'
+        ? raw.imageAspectRatio
+        : '1:1',
+    imageSteps:
+      typeof raw?.imageSteps === 'number' && Number.isFinite(raw.imageSteps) && raw.imageSteps > 0
+        ? Math.min(50, Math.max(1, Math.round(raw.imageSteps)))
+        : DEFAULT_SETTINGS.imageSteps,
+    imageSeed:
+      typeof raw?.imageSeed === 'number' && Number.isInteger(raw.imageSeed) && raw.imageSeed >= 0
+        ? raw.imageSeed
+        : null,
+    imageLowRam:
+      typeof raw?.imageLowRam === 'boolean'
+        ? raw.imageLowRam
+        : DEFAULT_SETTINGS.imageLowRam,
+    imageVaeTileSize:
+      typeof raw?.imageVaeTileSize === 'number' && Number.isFinite(raw.imageVaeTileSize)
+        ? raw.imageVaeTileSize
+        : null,
+    imageMlxCacheLimitGb:
+      typeof raw?.imageMlxCacheLimitGb === 'number' && Number.isFinite(raw.imageMlxCacheLimitGb)
+        ? Math.max(1, Math.min(64, Math.round(raw.imageMlxCacheLimitGb)))
+        : DEFAULT_SETTINGS.imageMlxCacheLimitGb,
+    imageSmallTextEncoder:
+      typeof raw?.imageSmallTextEncoder === 'boolean'
+        ? raw.imageSmallTextEncoder
+        : DEFAULT_SETTINGS.imageSmallTextEncoder,
+    imageSmallDecoder:
+      typeof raw?.imageSmallDecoder === 'boolean'
+        ? raw.imageSmallDecoder
+        : DEFAULT_SETTINGS.imageSmallDecoder,
+    imageNoExif:
+      typeof raw?.imageNoExif === 'boolean'
+        ? raw.imageNoExif
+        : DEFAULT_SETTINGS.imageNoExif,
+    imageEnhancePrompt:
+      typeof raw?.imageEnhancePrompt === 'boolean'
+        ? raw.imageEnhancePrompt
+        : DEFAULT_SETTINGS.imageEnhancePrompt,
+    geminiApiKey: '',
+    geminiKeyConfigured: Boolean(raw?.geminiKeyConfigured),
+    geminiImageSize: raw?.geminiImageSize === '2K' ? '2K' : '1K',
   };
 }
 
@@ -143,15 +224,27 @@ export function useSettings() {
     setSettings((prev) => ({
       ...prev,
       ...cleanPatch,
+      geminiApiKey: '',
+      ...(cleanPatch.clearGeminiApiKey ? { geminiKeyConfigured: false } : {}),
+      ...(typeof cleanPatch.geminiApiKey === 'string' && cleanPatch.geminiApiKey.trim()
+        ? { geminiKeyConfigured: true }
+        : {}),
     }));
 
     void fetch('/api/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cleanPatch),
-    }).catch(() => {
-      // Ignore transient network errors
-    });
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { settings?: Partial<KoraSettings> } | null) => {
+        if (data?.settings) {
+          setSettings(normalizeSettings(data.settings));
+        }
+      })
+      .catch(() => {
+        // Ignore transient network errors
+      });
   }, []);
 
   const resetSystemPrompt = useCallback(() => {

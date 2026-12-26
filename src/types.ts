@@ -68,6 +68,86 @@ export interface ToolTraceItem {
   error?: string;
 }
 
+export type ImageProvider = 'local-mflux' | 'gemini-api';
+export type ImageQualityPreset = 'draft' | 'balanced' | 'sharp';
+export type ImageAspectRatio = '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
+export type GeminiImageSize = '1K' | '2K';
+
+export interface GeneratedImageRecord {
+  id: string;
+  conversationId?: string | null;
+  messageId?: string | null;
+  parentImageId?: string | null;
+  prompt: string;
+  enhancedPrompt?: string | null;
+  model: string;
+  baseModel?: string | null;
+  provider: ImageProvider;
+  width: number;
+  height: number;
+  steps?: number | null;
+  seed?: number | null;
+  url: string;
+  durationMs?: number | null;
+  createdAt: number;
+}
+
+export interface ImageStudioModelInfo {
+  id: string;
+  label: string;
+  generateBinary: string;
+  editBinary: string | null;
+  defaultSteps: number;
+  guidance: number | null;
+  supportsEdit: boolean;
+  supportsSmallTextEncoder: boolean;
+  supportsSmallDecoder: boolean;
+  supportsVaeTile: boolean;
+  supportsLowRam: boolean;
+  minRamGb: number;
+  note: string;
+  generateAvailable: boolean;
+  editAvailable: boolean;
+}
+
+export interface ImageStudioStatus {
+  mfluxInstalled: boolean;
+  mfluxVersion: string | null;
+  isAppleSilicon: boolean;
+  totalRamGb: number;
+  binaries: Record<string, boolean>;
+  models: ImageStudioModelInfo[];
+  geminiConfigured: boolean;
+  activeJob: {
+    jobId: string;
+    stage: string;
+    startedAt: number;
+  } | null;
+}
+
+export interface ImageGenerationProgress {
+  jobId: string;
+  stage:
+    | 'queued'
+    | 'enhancing_prompt'
+    | 'unloading_llm'
+    | 'loading_model'
+    | 'generating'
+    | 'done'
+    | 'error'
+    | 'cancelled';
+  message?: string;
+  currentStep?: number;
+  totalSteps?: number;
+  percent?: number;
+  width?: number;
+  height?: number;
+  seed?: number;
+  model?: string;
+  startedAt?: number;
+  error?: string;
+}
+
 export interface Message {
   id: string;
   role: MessageRole;
@@ -80,6 +160,8 @@ export interface Message {
   images?: ChatImage[];
   toolCalls?: ToolTraceItem[];
   toolWarning?: string;
+  generatedImage?: GeneratedImageRecord;
+  imageProgress?: ImageGenerationProgress;
 }
 
 export interface Chat {
@@ -174,6 +256,25 @@ export interface KoraSettings {
   voiceTtsVoice: string;
   voiceTtsSpeed: number;
   voiceAutoRead: boolean;
+  imageProvider: ImageProvider;
+  imageModel: string;
+  imageBaseModel: string;
+  imageQuantize: number;
+  imageQualityPreset: ImageQualityPreset;
+  imageAspectRatio: ImageAspectRatio;
+  imageSteps: number;
+  imageSeed: number | null;
+  imageLowRam: boolean;
+  imageVaeTileSize: number | null;
+  imageMlxCacheLimitGb: number;
+  imageSmallTextEncoder: boolean;
+  imageSmallDecoder: boolean;
+  imageNoExif: boolean;
+  imageEnhancePrompt: boolean;
+  geminiApiKey?: string;
+  geminiKeyConfigured?: boolean;
+  clearGeminiApiKey?: boolean;
+  geminiImageSize: GeminiImageSize;
 }
 
 export type McpTransportType = 'stdio' | 'http';

@@ -30,6 +30,23 @@ const DEFAULT_SETTINGS_MAP = {
   voiceTtsVoice: '',
   voiceTtsSpeed: 1.0,
   voiceAutoRead: false,
+  imageProvider: 'local-mflux',
+  imageModel: 'mflux-community/flux2-klein-4b-mflux-q4',
+  imageBaseModel: 'flux2-klein-4b',
+  imageQuantize: 4,
+  imageQualityPreset: 'balanced',
+  imageAspectRatio: '1:1',
+  imageSteps: 4,
+  imageSeed: null,
+  imageLowRam: true,
+  imageVaeTileSize: null,
+  imageMlxCacheLimitGb: 8,
+  imageSmallTextEncoder: true,
+  imageSmallDecoder: true,
+  imageNoExif: true,
+  imageEnhancePrompt: false,
+  geminiApiKey: '',
+  geminiImageSize: '1K',
 };
 
 const VALID_MEMORY_CATEGORIES = new Set(['project', 'stack', 'preference', 'general']);
@@ -280,6 +297,37 @@ export function initDatabase({
     if (!messageCols.some((col) => col.name === 'tool_calls_json')) {
       db.exec('ALTER TABLE messages ADD COLUMN tool_calls_json TEXT');
     }
+    if (!messageCols.some((col) => col.name === 'generated_image_json')) {
+      db.exec('ALTER TABLE messages ADD COLUMN generated_image_json TEXT');
+    }
+
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS generated_images (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT REFERENCES chats(id) ON DELETE SET NULL,
+        message_id TEXT,
+        parent_image_id TEXT REFERENCES generated_images(id) ON DELETE SET NULL,
+        prompt TEXT NOT NULL,
+        enhanced_prompt TEXT,
+        model TEXT NOT NULL,
+        base_model TEXT,
+        provider TEXT NOT NULL DEFAULT 'local-mflux',
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        steps INTEGER,
+        seed INTEGER,
+        file_path TEXT NOT NULL,
+        reference_paths_json TEXT,
+        duration_ms INTEGER,
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_generated_images_created
+        ON generated_images(created_at DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_generated_images_parent
+        ON generated_images(parent_image_id);
+    `);
 
     const mcpCols = db.prepare('PRAGMA table_info(mcp_servers)').all();
     if (!mcpCols.some((col) => col.name === 'ask_before_running')) {
@@ -322,6 +370,10 @@ export function initDatabase({
       const tcs = parseJsonSafe(row.tool_calls_json, null);
       if (Array.isArray(tcs) && tcs.length > 0) msg.toolCalls = tcs;
     }
+    if (row.generated_image_json) {
+      const genImg = parseJsonSafe(row.generated_image_json, null);
+      if (genImg && typeof genImg === 'object') msg.generatedImage = genImg;
+    }
     if (row.model) msg.model = row.model;
     return msg;
   }
@@ -362,7 +414,7 @@ export function initDatabase({
     }
 
     const msgStmt = db.prepare(
-      'SELECT id, chat_id, role, content, thinking, images_json, sources_json, tool_calls_json, model, created_at FROM messages WHERE chat_id = ? ORDER BY created_at ASC'
+      'SELECT id, chat_id, role, content, thinking, images_json, sources_json, tool_calls_json, generated_image_json, model, created_at FROM messages WHERE chat_id = ? ORDER BY created_at ASC'
     );
 
     return rows.map((r) => ({
@@ -387,7 +439,7 @@ export function initDatabase({
 
     const msgs = db
       .prepare(
-        'SELECT id, chat_id, role, content, thinking, images_json, sources_json, tool_calls_json, model, created_at FROM messages WHERE chat_id = ? ORDER BY created_at ASC'
+        'SELECT id, chat_id, role, content, thinking, images_json, sources_json, tool_calls_json, generated_image_json, model, created_at FROM messages WHERE chat_id = ? ORDER BY created_at ASC'
       )
       .all(chatId)
       .map(hydrateMessageRow);
@@ -415,14 +467,15 @@ export function initDatabase({
   `);
 
   const insertMessageStmt = db.prepare(`
-    INSERT INTO messages (id, chat_id, role, content, thinking, images_json, sources_json, tool_calls_json, model, created_at)
-    VALUES (@id, @chat_id, @role, @content, @thinking, @images_json, @sources_json, @tool_calls_json, @model, @created_at)
+    INSERT INTO messages (id, chat_id, role, content, thinking, images_json, sources_json, tool_calls_json, generated_image_json, model, created_at)
+    VALUES (@id, @chat_id, @role, @content, @thinking, @images_json, @sources_json, @tool_calls_json, @generated_image_json, @model, @created_at)
     ON CONFLICT(id) DO UPDATE SET
       content = excluded.content,
       thinking = COALESCE(excluded.thinking, messages.thinking),
       images_json = COALESCE(excluded.images_json, messages.images_json),
       sources_json = COALESCE(excluded.sources_json, messages.sources_json),
       tool_calls_json = COALESCE(excluded.tool_calls_json, messages.tool_calls_json),
+      generated_image_json = COALESCE(excluded.generated_image_json, messages.generated_image_json),
       model = COALESCE(excluded.model, messages.model)
   `);
 
@@ -449,6 +502,7 @@ export function initDatabase({
           images_json: m.images && m.images.length > 0 ? JSON.stringify(m.images) : null,
           sources_json: m.sources && m.sources.length > 0 ? JSON.stringify(m.sources) : null,
           tool_calls_json: m.toolCalls && m.toolCalls.length > 0 ? JSON.stringify(m.toolCalls) : null,
+          generated_image_json: m.generatedImage ? JSON.stringify(m.generatedImage) : null,
           model: m.model ?? model ?? null,
           created_at: m.createdAt ?? now,
         });
@@ -491,7 +545,7 @@ export function initDatabase({
   function getChatMessages(chatId) {
     return db
       .prepare(
-        'SELECT id, chat_id, role, content, thinking, images_json, sources_json, tool_calls_json, model, created_at FROM messages WHERE chat_id = ? ORDER BY created_at ASC'
+        'SELECT id, chat_id, role, content, thinking, images_json, sources_json, tool_calls_json, generated_image_json, model, created_at FROM messages WHERE chat_id = ? ORDER BY created_at ASC'
       )
       .all(chatId)
       .map(hydrateMessageRow);
@@ -510,6 +564,7 @@ export function initDatabase({
           images_json: m.images && m.images.length > 0 ? JSON.stringify(m.images) : null,
           sources_json: m.sources && m.sources.length > 0 ? JSON.stringify(m.sources) : null,
           tool_calls_json: m.toolCalls && m.toolCalls.length > 0 ? JSON.stringify(m.toolCalls) : null,
+          generated_image_json: m.generatedImage ? JSON.stringify(m.generatedImage) : null,
           model: m.model ?? model ?? null,
           created_at: m.createdAt ?? now,
         });
@@ -538,6 +593,7 @@ export function initDatabase({
           images_json: m.images && m.images.length > 0 ? JSON.stringify(m.images) : null,
           sources_json: m.sources && m.sources.length > 0 ? JSON.stringify(m.sources) : null,
           tool_calls_json: m.toolCalls && m.toolCalls.length > 0 ? JSON.stringify(m.toolCalls) : null,
+          generated_image_json: m.generatedImage ? JSON.stringify(m.generatedImage) : null,
           model: m.model ?? model ?? null,
           created_at: m.createdAt ?? now,
         });
@@ -554,7 +610,7 @@ export function initDatabase({
 
   function updateSingleMessage(chatId, messageId, patch) {
     const existing = db
-      .prepare('SELECT id, content, thinking, sources_json, images_json, tool_calls_json FROM messages WHERE id = ? AND chat_id = ?')
+      .prepare('SELECT id, content, thinking, sources_json, images_json, tool_calls_json, generated_image_json FROM messages WHERE id = ? AND chat_id = ?')
       .get(messageId, chatId);
     if (!existing) return false;
 
@@ -578,10 +634,16 @@ export function initDatabase({
           ? JSON.stringify(patch.toolCalls)
           : null
         : existing.tool_calls_json;
+    const nextGeneratedImage =
+      patch.generatedImage !== undefined
+        ? patch.generatedImage
+          ? JSON.stringify(patch.generatedImage)
+          : null
+        : existing.generated_image_json;
 
     db.prepare(
-      'UPDATE messages SET content = ?, thinking = ?, sources_json = ?, images_json = ?, tool_calls_json = ? WHERE id = ? AND chat_id = ?'
-    ).run(nextContent, nextThinking, nextSources, nextImages, nextToolCalls, messageId, chatId);
+      'UPDATE messages SET content = ?, thinking = ?, sources_json = ?, images_json = ?, tool_calls_json = ?, generated_image_json = ? WHERE id = ? AND chat_id = ?'
+    ).run(nextContent, nextThinking, nextSources, nextImages, nextToolCalls, nextGeneratedImage, messageId, chatId);
     db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?').run(Date.now(), chatId);
     return true;
   }
@@ -1223,5 +1285,130 @@ export function initDatabase({
     updateMcpServer,
     deleteMcpServer,
     getDbSizeBytes,
+    createGeneratedImage: (rec) => {
+      const id = rec.id || crypto.randomUUID();
+      const now = rec.createdAt ?? Date.now();
+      db.prepare(`
+        INSERT INTO generated_images (
+          id, conversation_id, message_id, parent_image_id, prompt, enhanced_prompt,
+          model, base_model, provider, width, height, steps, seed, file_path,
+          reference_paths_json, duration_ms, created_at
+        ) VALUES (
+          @id, @conversation_id, @message_id, @parent_image_id, @prompt, @enhanced_prompt,
+          @model, @base_model, @provider, @width, @height, @steps, @seed, @file_path,
+          @reference_paths_json, @duration_ms, @created_at
+        )
+      `).run({
+        id,
+        conversation_id: rec.conversationId ?? null,
+        message_id: rec.messageId ?? null,
+        parent_image_id: rec.parentImageId ?? null,
+        prompt: rec.prompt,
+        enhanced_prompt: rec.enhancedPrompt ?? null,
+        model: rec.model,
+        base_model: rec.baseModel ?? null,
+        provider: rec.provider || 'local-mflux',
+        width: rec.width,
+        height: rec.height,
+        steps: rec.steps ?? null,
+        seed: rec.seed ?? null,
+        file_path: rec.filePath,
+        reference_paths_json:
+          rec.referencePaths && rec.referencePaths.length > 0
+            ? JSON.stringify(rec.referencePaths)
+            : null,
+        duration_ms: rec.durationMs ?? null,
+        created_at: now,
+      });
+      return toGeneratedImageDto(
+        db.prepare('SELECT * FROM generated_images WHERE id = ?').get(id)
+      );
+    },
+    getGeneratedImageRecord: (id) => {
+      return db.prepare('SELECT * FROM generated_images WHERE id = ?').get(id) || null;
+    },
+    getGeneratedImage: (id) => {
+      const row = db.prepare('SELECT * FROM generated_images WHERE id = ?').get(id);
+      return row ? toGeneratedImageDto(row) : null;
+    },
+    listGeneratedImages: ({ search = '', limit = 80, offset = 0 } = {}) => {
+      const trimmed = typeof search === 'string' ? search.trim() : '';
+      if (trimmed) {
+        const pattern = `%${trimmed}%`;
+        return db
+          .prepare(
+            'SELECT * FROM generated_images WHERE prompt LIKE ? OR COALESCE(enhanced_prompt, \'\') LIKE ? OR model LIKE ? ORDER BY created_at DESC LIMIT ? OFFSET ?'
+          )
+          .all(pattern, pattern, pattern, limit, offset)
+          .map(toGeneratedImageDto);
+      }
+      return db
+        .prepare('SELECT * FROM generated_images ORDER BY created_at DESC LIMIT ? OFFSET ?')
+        .all(limit, offset)
+        .map(toGeneratedImageDto);
+    },
+    getGeneratedImageChain: (id) => {
+      const start = db.prepare('SELECT * FROM generated_images WHERE id = ?').get(id);
+      if (!start) return [];
+      const visited = new Set([start.id]);
+      let root = start;
+      let cursor = start;
+      while (cursor.parent_image_id && !visited.has(cursor.parent_image_id)) {
+        const parent = db
+          .prepare('SELECT * FROM generated_images WHERE id = ?')
+          .get(cursor.parent_image_id);
+        if (!parent) break;
+        visited.add(parent.id);
+        root = parent;
+        cursor = parent;
+      }
+      // BFS forward from root preserving chronological order along lineage
+      const queue = [root];
+      const seen = new Set([root.id]);
+      const chain = [];
+      const childStmt = db.prepare(
+        'SELECT * FROM generated_images WHERE parent_image_id = ? ORDER BY created_at ASC'
+      );
+      while (queue.length > 0 && chain.length < 30) {
+        const node = queue.shift();
+        chain.push(toGeneratedImageDto(node));
+        const children = childStmt.all(node.id);
+        for (const ch of children) {
+          if (!seen.has(ch.id)) {
+            seen.add(ch.id);
+            queue.push(ch);
+          }
+        }
+      }
+      return chain;
+    },
+    deleteGeneratedImage: (id) => {
+      const row = db.prepare('SELECT * FROM generated_images WHERE id = ?').get(id);
+      if (!row) return null;
+      db.prepare('DELETE FROM generated_images WHERE id = ?').run(id);
+      return row;
+    },
   };
+
+  function toGeneratedImageDto(row) {
+    if (!row) return null;
+    return {
+      id: row.id,
+      conversationId: row.conversation_id ?? null,
+      messageId: row.message_id ?? null,
+      parentImageId: row.parent_image_id ?? null,
+      prompt: row.prompt,
+      enhancedPrompt: row.enhanced_prompt ?? null,
+      model: row.model,
+      baseModel: row.base_model ?? null,
+      provider: row.provider,
+      width: row.width,
+      height: row.height,
+      steps: row.steps ?? null,
+      seed: row.seed ?? null,
+      url: `/api/images/file/${encodeURIComponent(row.id)}`,
+      durationMs: row.duration_ms ?? null,
+      createdAt: row.created_at,
+    };
+  }
 }

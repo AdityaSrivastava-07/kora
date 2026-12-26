@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Image as ImageIcon,
   Menu,
   MessageSquare,
   Moon,
@@ -17,12 +18,14 @@ import type { Chat, SearchResult, Theme } from '../types';
 interface SidebarProps {
   chats: Chat[];
   activeChatId: string | null;
+  currentView?: 'chat' | 'images';
   collapsed: boolean;
   theme: Theme;
   onToggleCollapse: () => void;
   onExpandSidebar: () => void;
   onNewChat: () => void;
   onSelectChat: (chatId: string) => void;
+  onSelectView?: (view: 'chat' | 'images') => void;
   onRenameChat: (chatId: string, newTitle: string) => void;
   onDeleteChat: (chatId: string) => void;
   onToggleTheme: (buttonEl?: HTMLElement | null) => void;
@@ -46,12 +49,14 @@ function renderSnippet(snippet: string) {
 export function Sidebar({
   chats,
   activeChatId,
+  currentView = 'chat',
   collapsed,
   theme,
   onToggleCollapse,
   onExpandSidebar,
   onNewChat,
   onSelectChat,
+  onSelectView,
   onRenameChat,
   onDeleteChat,
   onToggleTheme,
@@ -186,6 +191,20 @@ export function Sidebar({
           {!collapsed && <span>New chat</span>}
         </button>
 
+        {onSelectView && (
+          <button
+            type="button"
+            className={`sidebar-nav-btn ${currentView === 'images' ? 'active' : ''}`}
+            onClick={() => onSelectView(currentView === 'images' ? 'chat' : 'images')}
+            title="Image Studio Gallery"
+            aria-label="Image Studio Gallery"
+            aria-current={currentView === 'images' ? 'page' : undefined}
+          >
+            <ImageIcon size={17} />
+            {!collapsed && <span>Images</span>}
+          </button>
+        )}
+
         {!collapsed && (
           <>
             <div className="sidebar-search-wrap">
@@ -252,7 +271,7 @@ export function Sidebar({
                 <div className="recent-empty">No recent chats yet</div>
               ) : (
                 chats.map((chat) => {
-                  const isActive = chat.id === activeChatId;
+                  const isActive = currentView === 'chat' && chat.id === activeChatId;
                   const isEditing = chat.id === editingId;
 
                   return (
