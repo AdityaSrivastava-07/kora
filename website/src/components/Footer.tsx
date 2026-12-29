@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useReleaseContext } from '../config/release';
 import { KoraLogo } from './KoraLogo';
+import { ScrollReveal } from './ScrollReveal';
 
 export function Footer() {
   const { release } = useReleaseContext();
@@ -20,7 +21,7 @@ export function Footer() {
           </div>
 
           <div className="site-footer-col">
-            <h4>Product</h4>
+            <ScrollReveal as="h4">Product</ScrollReveal>
             <Link to="/">Overview</Link>
             <Link to="/download">Download {release.tag}</Link>
             <Link to="/docs/models">Model Setup</Link>
@@ -28,7 +29,7 @@ export function Footer() {
           </div>
 
           <div className="site-footer-col">
-            <h4>Documentation</h4>
+            <ScrollReveal as="h4">Documentation</ScrollReveal>
             <Link to="/docs/overview">Architecture</Link>
             <Link to="/docs/installation">Installation</Link>
             <Link to="/docs/tools-and-mcp">Tools &amp; MCP v2</Link>
@@ -37,7 +38,7 @@ export function Footer() {
           </div>
 
           <div className="site-footer-col">
-            <h4>Developers</h4>
+            <ScrollReveal as="h4">Developers</ScrollReveal>
             <a
               href="https://github.com/AdityaSrivastava-07/kora"
               target="_blank"
@@ -63,7 +64,7 @@ export function Footer() {
           </div>
 
           <div className="site-footer-col">
-            <h4>Project</h4>
+            <ScrollReveal as="h4">Project</ScrollReveal>
             <a
               href="https://github.com/AdityaSrivastava-07/kora/blob/main/LICENSE"
               target="_blank"

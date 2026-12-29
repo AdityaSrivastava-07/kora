@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -25,8 +25,10 @@ import {
   Volume2,
   Wrench,
 } from 'lucide-react';
+import { AnimatedContent } from '../components/AnimatedContent';
 import { CodeBlock } from '../components/CodeBlock';
 import { KoraLogo } from '../components/KoraLogo';
+import { ScrollReveal, refreshScrollReveal } from '../components/ScrollReveal';
 import { useReleaseContext } from '../config/release';
 
 type ShowcaseTabId = 'think' | 'image' | 'canvas' | 'rag' | 'tools' | 'voice';
@@ -169,6 +171,10 @@ export function HomePage() {
   const [thoughtOpen, setThoughtOpen] = useState(true);
   const [canvasCount, setCanvasCount] = useState(1);
 
+  useEffect(() => {
+    refreshScrollReveal();
+  }, [activeTab, installTab]);
+
   return (
     <div className="home-page">
       {/* Hero Section */}
@@ -180,7 +186,9 @@ export function HomePage() {
             <span>v1.1.0 &middot; Image Studio is here &rarr;</span>
           </Link>
 
-          <h1 className="hero-title">Private intelligence, built for your device.</h1>
+          <ScrollReveal as="h1" containerClassName="hero-title">
+            Private intelligence, built for your device.
+          </ScrollReveal>
 
           <p className="hero-subtitle">
             Kora is a native macOS <code>WKWebView</code> AI workbench backed by Ollama, single-file SQLite Hybrid RAG, a sandboxed Live Preview Canvas, local MCP v2 tools, and offline <code>whisper.cpp</code> voice. Zero API keys. Zero cloud telemetry.
@@ -214,6 +222,14 @@ export function HomePage() {
           </div>
 
           {/* Interactive Product Showcase Frame */}
+          <AnimatedContent
+            distance={60}
+            duration={0.8}
+            ease="power3.out"
+            blur={0}
+            trigger="mount"
+            delay={0.08}
+          >
           <div className="showcase-frame">
             <div className="showcase-topbar">
               <div className="showcase-dots" aria-hidden="true">
@@ -443,18 +459,28 @@ export function HomePage() {
               )}
             </div>
           </div>
+          </AnimatedContent>
         </div>
       </section>
 
       {/* Three-Pillar Value Strip */}
       <section className="section-band">
         <div className="site-container">
-          <div className="pillars-grid">
+          <AnimatedContent
+            className="pillars-grid"
+            distance={70}
+            direction="vertical"
+            duration={0.8}
+            ease="power3.out"
+            blur={0}
+            stagger={0.08}
+            threshold={0.1}
+          >
             <div className="pillar-card">
               <div className="pillar-icon">
                 <Lock size={20} />
               </div>
-              <h3>On-Device Privacy</h3>
+              <ScrollReveal as="h3">On-Device Privacy</ScrollReveal>
               <p>
                 Local Ollama models, local <code>data/kora.db</code> SQLite storage, and local audio processing mean zero cloud uploads and zero API keys.
               </p>
@@ -463,7 +489,7 @@ export function HomePage() {
               <div className="pillar-icon">
                 <Layers size={20} />
               </div>
-              <h3>Built for Real Workflows</h3>
+              <ScrollReveal as="h3">Built for Real Workflows</ScrollReveal>
               <p>
                 Combine native Gemma 4 Vision and Thinking toggles with Hybrid RAG, sandboxed Live Canvas previews, MCP tools, and voice dictation.
               </p>
@@ -472,12 +498,12 @@ export function HomePage() {
               <div className="pillar-icon">
                 <Sliders size={20} />
               </div>
-              <h3>Open &amp; Customizable</h3>
+              <ScrollReveal as="h3">Open &amp; Customizable</ScrollReveal>
               <p>
                 MIT licensed and inspectable end to end—connect custom MCP v2 stdio/HTTP servers or fine-tune your own <code>kora:latest</code> LoRA model via MLX.
               </p>
             </div>
-          </div>
+          </AnimatedContent>
         </div>
       </section>
 
@@ -486,19 +512,30 @@ export function HomePage() {
         <div className="site-container">
           <div className="section-header">
             <span className="section-eyebrow">Capabilities</span>
-            <h2>Everything a local AI workspace should ship out of the box</h2>
+            <ScrollReveal as="h2">
+              Everything a local AI workspace should ship out of the box
+            </ScrollReveal>
             <p>
               Designed around Gemini&apos;s calm clarity while keeping every layer—SQLite, embeddings, tools, and inference—under your control.
             </p>
           </div>
 
-          <div className="capabilities-grid">
+          <AnimatedContent
+            className="capabilities-grid"
+            distance={70}
+            direction="vertical"
+            duration={0.8}
+            ease="power3.out"
+            blur={0}
+            stagger={0.08}
+            threshold={0.1}
+          >
             <article className="capability-card">
               <div className="capability-meta">
                 <ImageIcon size={18} />
                 <Sparkles size={18} />
               </div>
-              <h3>Offline Image Studio (mflux MLX)</h3>
+              <ScrollReveal as="h3">Offline Image Studio (mflux MLX)</ScrollReveal>
               <p>
                 Generate and iteratively edit images locally with <code>flux2-klein-4b-mflux-q4</code>, inline <code>PromptBar</code> presets, SSE step progress, Before/After Compare slider, edit chains, and verified Ollama unload.
               </p>
@@ -509,7 +546,7 @@ export function HomePage() {
                 <Eye size={18} />
                 <Brain size={18} />
               </div>
-              <h3>Gemma 4 Vision &amp; Fast / Think Mode</h3>
+              <ScrollReveal as="h3">Gemma 4 Vision &amp; Fast / Think Mode</ScrollReveal>
               <p>
                 Paste screenshots with <code>Cmd+V</code> or drag images straight into chat. Toggle between fast replies and full collapsible reasoning traces driven by Ollama&apos;s native <code>think</code> parameter.
               </p>
@@ -519,7 +556,7 @@ export function HomePage() {
               <div className="capability-meta">
                 <Database size={18} />
               </div>
-              <h3>SQLite Memory &amp; Hybrid RRF RAG</h3>
+              <ScrollReveal as="h3">SQLite Memory &amp; Hybrid RRF RAG</ScrollReveal>
               <p>
                 Instant <code>Cmd+K</code> FTS5 search across conversations, persistent cross-chat Memory facts, and PDF/code RAG combining BM25 keyword rank with <code>sqlite-vec</code> cosine vectors.
               </p>
@@ -529,7 +566,7 @@ export function HomePage() {
               <div className="capability-meta">
                 <Code2 size={18} />
               </div>
-              <h3>Sandboxed Live Preview Canvas</h3>
+              <ScrollReveal as="h3">Sandboxed Live Preview Canvas</ScrollReveal>
               <p>
                 Preview HTML, bundled CSS/JS, and SVGs side-by-side inside <code>sandbox=&quot;allow-scripts allow-forms&quot;</code> without <code>allow-same-origin</code> and strict offline CSP isolation.
               </p>
@@ -540,7 +577,7 @@ export function HomePage() {
                 <Wrench size={18} />
                 <Plug size={18} />
               </div>
-              <h3>Local Tool Calling &amp; MCP v2 Host</h3>
+              <ScrollReveal as="h3">Local Tool Calling &amp; MCP v2 Host</ScrollReveal>
               <p>
                 Built-in restricted <code>mathjs</code> calculator, local clock, symlink-confined Notes reader, opt-in macOS Calendar/Reminders, and <code>@modelcontextprotocol/client</code> v2 servers.
               </p>
@@ -551,7 +588,7 @@ export function HomePage() {
                 <Mic size={18} />
                 <Volume2 size={18} />
               </div>
-              <h3>Offline Dictation &amp; Dual TTS</h3>
+              <ScrollReveal as="h3">Offline Dictation &amp; Dual TTS</ScrollReveal>
               <p>
                 Resample microphone speech in-browser to 16 kHz mono WAV for <code>whisper-cli</code>, and read answers aloud with instant macOS <code>say</code> or local neural <code>Kokoro-82M</code>.
               </p>
@@ -561,12 +598,12 @@ export function HomePage() {
               <div className="capability-meta">
                 <Sparkles size={18} />
               </div>
-              <h3>Local MLX LoRA Fine-Tuning Loop</h3>
+              <ScrollReveal as="h3">Local MLX LoRA Fine-Tuning Loop</ScrollReveal>
               <p>
                 Curate top answers via Thumbs Up into clean JSONL, export shuffled 90/10 <code>train</code>/<code>valid</code> splits, and train your personalized <code>kora:latest</code> adapter on Apple Silicon.
               </p>
             </article>
-          </div>
+          </AnimatedContent>
         </div>
       </section>
 
@@ -575,20 +612,31 @@ export function HomePage() {
         <div className="site-container">
           <div className="section-header">
             <span className="section-eyebrow">Model Ecosystem</span>
-            <h2>Tested local weights for Apple Silicon</h2>
+            <ScrollReveal as="h2">Tested local weights for Apple Silicon</ScrollReveal>
             <p>
               Run a single primary chat model alongside <code>nomic-embed-text</code> comfortably on a 16 GB Apple Silicon Mac—switch weights anytime without vendor lock-in.
             </p>
           </div>
 
-          <div className="models-grid">
+          <AnimatedContent
+            className="models-grid"
+            distance={70}
+            direction="vertical"
+            duration={0.8}
+            ease="power3.out"
+            blur={0}
+            stagger={0.08}
+            threshold={0.1}
+          >
             {MODEL_CARDS.map((model) => (
               <div key={model.tag} className="model-card">
                 <div className="model-card-top">
                   <span className="model-badge">{model.badge}</span>
                   <span className="model-size">{model.size}</span>
                 </div>
-                <h3 className="model-tag-title">{model.tag}</h3>
+                <ScrollReveal as="h3" containerClassName="model-tag-title">
+                  {model.tag}
+                </ScrollReveal>
                 <p className="model-card-desc">{model.highlight}</p>
                 <div className="model-caps-row">
                   {model.capabilities.map((cap) => (
@@ -601,18 +649,26 @@ export function HomePage() {
                 <div className="model-card-foot">{model.note}</div>
               </div>
             ))}
-          </div>
+          </AnimatedContent>
         </div>
       </section>
 
       {/* Quick Install Band */}
       <section className="section-band">
         <div className="site-container">
+          <AnimatedContent
+            distance={70}
+            direction="vertical"
+            duration={0.8}
+            ease="power3.out"
+            blur={0}
+            threshold={0.1}
+          >
           <div className="install-band">
             <div className="install-band-head">
               <div>
                 <span className="section-eyebrow">Quick Start</span>
-                <h2>Up and running in two minutes</h2>
+                <ScrollReveal as="h2">Up and running in two minutes</ScrollReveal>
               </div>
               <div className="install-tabs" role="tablist">
                 <button
@@ -732,6 +788,7 @@ npx tsc --noEmit
               />
             )}
           </div>
+          </AnimatedContent>
         </div>
       </section>
 
@@ -740,21 +797,30 @@ npx tsc --noEmit
         <div className="site-container">
           <div className="section-header">
             <span className="section-eyebrow">Engineering Notes</span>
-            <h2>Built cleanly across macOS, Node.js, and SQLite</h2>
+            <ScrollReveal as="h2">Built cleanly across macOS, Node.js, and SQLite</ScrollReveal>
           </div>
 
-          <div className="milestones-grid">
+          <AnimatedContent
+            className="milestones-grid"
+            distance={70}
+            direction="vertical"
+            duration={0.8}
+            ease="power3.out"
+            blur={0}
+            stagger={0.08}
+            threshold={0.1}
+          >
             {MILESTONE_CARDS.map((card) => (
               <Link key={card.title} to={card.to} className="milestone-card">
                 <span className="milestone-date">{card.date}</span>
-                <h3>{card.title}</h3>
+                <ScrollReveal as="h3">{card.title}</ScrollReveal>
                 <p>{card.desc}</p>
                 <span className="milestone-link">
                   <Terminal size={13} /> Read guide
                 </span>
               </Link>
             ))}
-          </div>
+          </AnimatedContent>
         </div>
       </section>
     </div>

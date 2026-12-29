@@ -8,7 +8,9 @@ import {
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
+import { AnimatedContent } from '../components/AnimatedContent';
 import { CodeBlock } from '../components/CodeBlock';
+import { ScrollReveal } from '../components/ScrollReveal';
 import { useReleaseContext } from '../config/release';
 
 export function DownloadPage() {
@@ -18,12 +20,19 @@ export function DownloadPage() {
     <div className="site-container download-page">
       <div className="section-header">
         <span className="section-eyebrow">Release Archive</span>
-        <h1>Download Kora for macOS</h1>
+        <ScrollReveal as="h1">Download Kora for macOS</ScrollReveal>
         <p>
           Pre-built native Apple Silicon bundle powered by your local Ollama installation and Node.js 20+.
         </p>
       </div>
 
+      <AnimatedContent
+        distance={50}
+        duration={0.75}
+        ease="power3.out"
+        blur={0}
+        trigger="mount"
+      >
       <div className="download-hero-card">
         <div className="download-card-meta">
           <div>
@@ -38,7 +47,9 @@ export function DownloadPage() {
                 </span>
               )}
             </div>
-            <h2>Kora v1.1.0 — macOS Apple Silicon (arm64)</h2>
+            <ScrollReveal as="h2">
+              Kora v1.1.0 — macOS Apple Silicon (arm64)
+            </ScrollReveal>
             <p>
               Native Swift <code>WKWebView</code> desktop wrapper bundling Kora&apos;s production UI, SQLite Hybrid RAG server, offline <strong>Image Studio</strong> (<code>mflux</code>), Live Preview Canvas, MCP v2 client, and offline Voice backend—zero user database or model weights preloaded.
             </p>
@@ -103,10 +114,12 @@ export function DownloadPage() {
           </span>
         </div>
       </div>
+      </AnimatedContent>
 
+      <AnimatedContent distance={60} duration={0.75} ease="power3.out" blur={0} threshold={0.1}>
       <div className="download-source-banner" style={{ marginBottom: '2rem' }}>
         <div>
-          <h3>What&apos;s new in v1.1.0</h3>
+          <ScrollReveal as="h3">What&apos;s new in v1.1.0</ScrollReveal>
           <p>
             Offline Image Studio via <code>mflux</code> v0.25+ (multi-turn editing, Before/After Compare, Images gallery, verified Ollama <code>/api/ps</code> unload), small encoder &amp; decoder defaults ON for 16 GB Macs, directional Light/Dark pulse transition, and upgraded docs.
           </p>
@@ -120,10 +133,19 @@ export function DownloadPage() {
           </Link>
         </div>
       </div>
+      </AnimatedContent>
 
-      <div className="download-steps-grid">
+      <AnimatedContent
+        className="download-steps-grid"
+        distance={70}
+        duration={0.8}
+        ease="power3.out"
+        blur={0}
+        stagger={0.08}
+        threshold={0.1}
+      >
         <div className="download-step-card">
-          <h3>First Launch &amp; Gatekeeper</h3>
+          <ScrollReveal as="h3">First Launch &amp; Gatekeeper</ScrollReveal>
           <p>
             Open-source Kora builds are ad-hoc signed without an Apple Developer notarization fee. After dragging <strong>Kora.app</strong> to <code>/Applications</code>, verify the checksum and clear quarantine:
           </p>
@@ -137,7 +159,7 @@ open /Applications/Kora.app`}
         </div>
 
         <div className="download-step-card">
-          <h3>Pull Local Models</h3>
+          <ScrollReveal as="h3">Pull Local Models</ScrollReveal>
           <p>
             Install <a href="https://ollama.com/download" target="_blank" rel="noreferrer">Ollama</a> and pull the core chat, vision, and RAG embedding weights:
           </p>
@@ -149,10 +171,11 @@ ollama pull gemma4:e4b
 ollama pull nomic-embed-text`}
           />
         </div>
-      </div>
+      </AnimatedContent>
 
+      <AnimatedContent distance={60} duration={0.75} ease="power3.out" blur={0} threshold={0.1}>
       <div className="download-table-section">
-        <h3>Requirements &amp; Footprint Overview</h3>
+        <ScrollReveal as="h3">Requirements &amp; Footprint Overview</ScrollReveal>
         <div className="doc-table-wrap">
           <table className="doc-table">
             <thead>
@@ -202,10 +225,12 @@ ollama pull nomic-embed-text`}
           </table>
         </div>
       </div>
+      </AnimatedContent>
 
+      <AnimatedContent distance={60} duration={0.75} ease="power3.out" blur={0} threshold={0.1}>
       <div className="download-source-banner">
         <div>
-          <h3>Prefer compiling locally from source?</h3>
+          <ScrollReveal as="h3">Prefer compiling locally from source?</ScrollReveal>
           <p>
             Inspect every line of Swift, TypeScript, and Node.js before compiling <code>/Applications/Kora.app</code> on your own machine.
           </p>
@@ -215,6 +240,7 @@ ollama pull nomic-embed-text`}
           <span>Build from Source Guide</span>
         </Link>
       </div>
+      </AnimatedContent>
     </div>
   );
 }

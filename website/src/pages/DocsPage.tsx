@@ -9,7 +9,9 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { AnimatedContent } from '../components/AnimatedContent';
 import { CodeBlock } from '../components/CodeBlock';
+import { ScrollReveal, refreshScrollReveal } from '../components/ScrollReveal';
 import { DOC_GUIDES, type DocBlock } from '../data/docsData';
 
 function renderBlock(block: DocBlock, key: number) {
@@ -106,9 +108,11 @@ export function DocsPage() {
     if (state?.scrollToId) {
       window.setTimeout(() => {
         document.getElementById(state.scrollToId!)?.scrollIntoView({ behavior: 'smooth' });
+        refreshScrollReveal();
       }, 60);
     } else {
       window.scrollTo({ top: 0, behavior: 'auto' });
+      refreshScrollReveal();
     }
   }, [guide.slug, location.state]);
 
@@ -145,15 +149,29 @@ export function DocsPage() {
       <article className="docs-article">
         <div className="docs-article-header">
           <span className="section-eyebrow">{guide.category}</span>
-          <h1>{guide.title}</h1>
+          <ScrollReveal as="h1" key={`doc-h1-${guide.slug}`}>
+            {guide.title}
+          </ScrollReveal>
           <p className="docs-article-summary">{guide.summary}</p>
         </div>
 
         <div className="docs-article-content">
           {guide.sections.map((section) => (
             <section key={section.id} id={section.id} className="doc-section">
-              <h2>{section.heading}</h2>
-              {section.blocks.map((block, bIdx) => renderBlock(block, bIdx))}
+              <ScrollReveal as="h2" key={`doc-h2-${guide.slug}-${section.id}`}>
+                {section.heading}
+              </ScrollReveal>
+              <AnimatedContent
+                key={`doc-body-${guide.slug}-${section.id}`}
+                distance={48}
+                duration={0.75}
+                ease="power3.out"
+                blur={0}
+                stagger={0.08}
+                threshold={0.1}
+              >
+                {section.blocks.map((block, bIdx) => renderBlock(block, bIdx))}
+              </AnimatedContent>
             </section>
           ))}
         </div>
