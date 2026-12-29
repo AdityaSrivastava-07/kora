@@ -21,6 +21,7 @@ import type {
   GeneratedImageRecord,
   Message,
   RagSource,
+  Theme,
   ToolTraceItem,
 } from '../types';
 import { GeneratedImageCard } from './GeneratedImageCard';
@@ -32,6 +33,7 @@ interface ChatThreadProps {
   streamingMessageId: string | null;
   savedTrainingIds: Set<string>;
   supportsThinking?: boolean;
+  theme?: Theme;
   speakingMessageId?: string | null;
   loadingAudioMessageId?: string | null;
   onRegenerate: (assistantMessageId: string) => void;
@@ -553,6 +555,7 @@ export function ChatThread({
   streamingMessageId,
   savedTrainingIds,
   supportsThinking = false,
+  theme = 'dark',
   speakingMessageId = null,
   loadingAudioMessageId = null,
   onRegenerate,
@@ -642,6 +645,7 @@ export function ChatThread({
                 <GeneratedImageCard
                   generatedImage={message.generatedImage}
                   progress={message.imageProgress}
+                  theme={theme}
                   onCancelJob={onCancelImageJob}
                   onEditImage={(img) => onEditGeneratedImage?.(img)}
                   onRegenerateVariation={(img) => onRegenerateImageVariation?.(img)}

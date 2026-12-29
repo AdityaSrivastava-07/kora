@@ -1260,6 +1260,11 @@ button {
   transition: background-color 0.2s ease;
 }
 
+.prompt-electric-wrap {
+  width: 100%;
+  max-width: 760px;
+}
+
 .prompt-pill {
   width: 100%;
   max-width: 760px;
@@ -3797,6 +3802,11 @@ button {
   gap: 8px;
   margin-top: 2px;
   max-width: 480px;
+}
+
+.gen-image-electric-wrap {
+  width: 100%;
+  max-width: 420px;
 }
 
 .gen-image-card.loading {

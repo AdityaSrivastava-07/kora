@@ -37,6 +37,7 @@ import type {
 } from '../types';
 import { startWavRecorder, type ActiveMicRecorder } from '../utils/audioRecorder';
 import { ACCEPTED_FILE_INPUT } from '../utils/ragClient';
+import { ElectricBorder } from './ElectricBorder';
 
 export interface VisionNotice {
   kind: 'switched' | 'prompt-switch' | 'missing';
@@ -72,6 +73,8 @@ interface PromptBarProps {
   onClearImageEditTarget?: () => void;
   imageStatus?: ImageStudioStatus | null;
   onOpenImageSettings?: () => void;
+  isImageGenerating?: boolean;
+  isAudioPlaying?: boolean;
   onVoiceError?: (message: string) => void;
   onChangeThinkingMode: (mode: ThinkingMode) => void;
   onSend: (prompt: string) => void;
@@ -148,6 +151,8 @@ export function PromptBar({
   onClearImageEditTarget,
   imageStatus = null,
   onOpenImageSettings,
+  isImageGenerating = false,
+  isAudioPlaying = false,
   onVoiceError,
   onChangeThinkingMode,
   onSend,
@@ -334,6 +339,13 @@ export function PromptBar({
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [value]);
+
+  const isTaskRunning =
+    isStreaming ||
+    isImageGenerating ||
+    micStatus !== 'idle' ||
+    attachments.some((att) => att.status === 'indexing') ||
+    isAudioPlaying;
 
   const canSend = imageMode
     ? value.trim().length > 0
@@ -661,6 +673,23 @@ export function PromptBar({
         </div>
       )}
 
+      <ElectricBorder
+        className="prompt-electric-wrap"
+        color={imageMode || isImageGenerating ? '#a855f7' : '#7df9ff'}
+        speed={1.4}
+        chaos={0.6}
+        spread={0.65}
+        strands={3}
+        thickness={1.5}
+        glow={0.75}
+        intensity={0.95}
+        arcs={1.1}
+        flicker={0.5}
+        borderRadius={28}
+        theme={settings.theme}
+        active={isTaskRunning}
+        intro={false}
+      >
       <div className="prompt-pill">
         <input
           ref={fileInputRef}
@@ -1084,6 +1113,7 @@ export function PromptBar({
           </button>
         )}
       </div>
+      </ElectricBorder>
       <div className="prompt-disclaimer">
         {imageMode
           ? settings.imageProvider === 'gemini-api'

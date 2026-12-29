@@ -14,11 +14,13 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import type { GeneratedImageRecord, ImageGenerationProgress } from '../types';
+import type { GeneratedImageRecord, ImageGenerationProgress, Theme } from '../types';
+import { ElectricBorder } from './ElectricBorder';
 
 interface GeneratedImageCardProps {
   generatedImage?: GeneratedImageRecord;
   progress?: ImageGenerationProgress;
+  theme?: Theme;
   onCancelJob?: (jobId: string) => void;
   onEditImage: (image: GeneratedImageRecord) => void;
   onRegenerateVariation: (image: GeneratedImageRecord) => void;
@@ -28,6 +30,7 @@ interface GeneratedImageCardProps {
 export function GeneratedImageCard({
   generatedImage,
   progress,
+  theme = 'dark',
   onCancelJob,
   onEditImage,
   onRegenerateVariation,
@@ -110,6 +113,22 @@ export function GeneratedImageCard({
         : { aspectRatio: '1 / 1' };
 
     return (
+      <ElectricBorder
+        className="gen-image-electric-wrap"
+        color="#7df9ff"
+        speed={1.35}
+        chaos={0.55}
+        spread={0.55}
+        strands={3}
+        thickness={1.5}
+        glow={0.65}
+        intensity={0.85}
+        arcs={1}
+        flicker={0.45}
+        borderRadius={16}
+        theme={theme}
+        active={true}
+      >
       <div className="gen-image-card loading" style={aspectStyle} role="status" aria-live="polite">
         <div className="gen-image-shimmer" />
         <div className="gen-image-loading-inner">
@@ -150,6 +169,7 @@ export function GeneratedImageCard({
           )}
         </div>
       </div>
+      </ElectricBorder>
     );
   }
 

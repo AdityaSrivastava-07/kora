@@ -1593,6 +1593,7 @@ export function App() {
               streamingMessageId={streamingMessageId}
               savedTrainingIds={savedMessageIds}
               supportsThinking={Boolean(selectedModelInfo?.supportsThinking)}
+              theme={settings.theme}
               speakingMessageId={speakingMessageId}
               loadingAudioMessageId={loadingAudioMessageId}
               onRegenerate={handleRegenerate}
@@ -1662,6 +1663,8 @@ export function App() {
             setSettingsInitialTab('images');
             setSettingsOpen(true);
           }}
+          isImageGenerating={isImageGenerating}
+          isAudioPlaying={Boolean(loadingAudioMessageId || speakingMessageId)}
           onVoiceError={(msg) => setRagNotice(msg)}
           onChangeThinkingMode={handleChangeThinkingMode}
           onSend={(p) => {
