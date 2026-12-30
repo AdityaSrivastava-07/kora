@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { DownloadHelperToast } from './components/DownloadHelperToast';
 import { Footer } from './components/Footer';
+import { GradualBlur } from './components/GradualBlur';
 import { IntroLoader, shouldPlayIntroOnMount } from './components/IntroLoader';
 import { Navbar } from './components/Navbar';
 import { SearchModal } from './components/SearchModal';
@@ -97,6 +98,22 @@ export function App() {
             </Routes>
           </main>
           <Footer />
+          <GradualBlur
+            target="page"
+            position="bottom"
+            height="4.5rem"
+            strength={1.5}
+            layers={4}
+            curve="bezier"
+            exponential
+            tint={
+              theme === 'dark'
+                ? 'rgba(11, 12, 14, 0.72)'
+                : 'rgba(255, 255, 255, 0.78)'
+            }
+            autoHide
+            zIndex={30}
+          />
           <DownloadHelperToast />
           <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
         </div>
