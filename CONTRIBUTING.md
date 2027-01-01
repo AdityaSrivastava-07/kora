@@ -30,7 +30,7 @@ npm run build
 ## Project Structure
 
 - `macos/` — Single-file Swift `WKWebView` native macOS wrapper (`KoraApp.swift`)
-- `server/` — Local Node.js HTTP proxy, SQLite (`data/kora.db`), Hybrid RAG, Image Studio (`imageGen.js`), Tool Registry (`server/tools/`), MCP v2 host (`mcpManager.js`), Agent loop (`agentLoop.js`), and Offline Voice (`voice.js`)
+- `server/` — Local Node.js HTTP proxy, SQLite (`data/kora.db`), Hybrid RAG, Image Studio (`imageGen.js`), Setup Wizard (`system.js`), Update Checker (`updates.js`), Portable Backups (`backup.js`), Tool Registry (`server/tools/`), MCP v2 host (`mcpManager.js`), Agent loop (`agentLoop.js`), and Offline Voice (`voice.js`)
 - `src/` — React + TypeScript frontend, hooks, and CSS theme tokens
 - `scripts/` — macOS app builder (`build-mac-app.sh`), server stopper (`stop-kora.sh`), and DMG packager (`package-release.sh`)
 - `website/` — Standalone Vite + React static showcase & GitHub Pages documentation site
@@ -40,7 +40,7 @@ npm run build
 1. Fork the repository and create a feature branch from `main`.
 2. Keep commits concise and use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:`).
 3. Verify your changes before opening a PR:
-   - Run `node --check server/db.js server/imageGen.js server/index.js` (and any other modified files in `server/`).
+   - Run `node --check server/index.js server/db.js server/imageGen.js server/system.js server/updates.js server/backup.js` (and any other modified files in `server/`).
    - Run `npx tsc --noEmit` and `npm run build` at the root.
    - If touching `macos/`, `scripts/`, or runtime behavior, run `./scripts/build-mac-app.sh` and launch `/Applications/Kora.app` to smoke-test window lifecycle, file pickers, Image Studio, and server startup.
    - If touching `website/`, run `cd website && npx tsc --noEmit && npm run build`.

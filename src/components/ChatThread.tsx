@@ -24,7 +24,7 @@ import type {
   Theme,
   ToolTraceItem,
 } from '../types';
-import { GeneratedImageCard } from './GeneratedImageCard';
+import { GeneratedImageCard, isXetDownloadError } from './GeneratedImageCard';
 import { KoraLogo } from './KoraLogo';
 import { MarkdownContent, type PreviewTriggerInfo } from './MarkdownContent';
 
@@ -47,6 +47,7 @@ interface ChatThreadProps {
   onEditGeneratedImage?: (image: GeneratedImageRecord) => void;
   onRegenerateImageVariation?: (image: GeneratedImageRecord) => void;
   onInspectImageWithVision?: (image: GeneratedImageRecord) => void;
+  onRetryWithoutXet?: () => void;
 }
 
 function UserMessageRow({
@@ -569,6 +570,7 @@ export function ChatThread({
   onEditGeneratedImage,
   onRegenerateImageVariation,
   onInspectImageWithVision,
+  onRetryWithoutXet,
 }: ChatThreadProps) {
   const isAnyStreaming = streamingMessageId !== null;
   const [lightboxImage, setLightboxImage] = useState<ChatImage | null>(null);
@@ -652,7 +654,19 @@ export function ChatThread({
                   onInspectWithVision={(img) => onInspectImageWithVision?.(img)}
                 />
               ) : message.isError ? (
-                <div className="assistant-error">{message.content}</div>
+                <div className="assistant-error">
+                  <div>{message.content}</div>
+                  {isXetDownloadError(message.content) && onRetryWithoutXet && (
+                    <button
+                      type="button"
+                      className="tool-warning-action"
+                      style={{ marginTop: 8 }}
+                      onClick={onRetryWithoutXet}
+                    >
+                      Disable HF Xet for stable downloads
+                    </button>
+                  )}
+                </div>
               ) : message.content ? (
                 <MarkdownContent
                   content={message.content}

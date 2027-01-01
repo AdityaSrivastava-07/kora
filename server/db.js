@@ -45,8 +45,11 @@ const DEFAULT_SETTINGS_MAP = {
   imageSmallDecoder: true,
   imageNoExif: true,
   imageEnhancePrompt: false,
+  imageDisableHfXet: false,
   geminiApiKey: '',
   geminiImageSize: '1K',
+  setupWizardDismissed: false,
+  autoCheckUpdates: false,
 };
 
 const VALID_MEMORY_CATEGORIES = new Set(['project', 'stack', 'preference', 'general']);

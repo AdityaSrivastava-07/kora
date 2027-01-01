@@ -1101,11 +1101,14 @@ export async function runImageGenerationStream({
       });
 
       const debugLogPath = resolveImageStudioDebugLogPath(tmpDir);
+      const disableHfXet = Boolean(
+        body?.disableHfXet !== undefined ? body.disableHfXet : settings.imageDisableHfXet
+      );
       let logStream = null;
       try {
         logStream = fs.createWriteStream(debugLogPath, { flags: 'w' });
         logStream.write(
-          `[${new Date().toISOString()}] jobId=${jobId}\ncmd: ${binaryPath} ${args.join(' ')}\n\n`
+          `[${new Date().toISOString()}] jobId=${jobId} disableHfXet=${disableHfXet}\ncmd: ${binaryPath} ${args.join(' ')}\n\n`
         );
       } catch {
         logStream = null;
@@ -1125,13 +1128,17 @@ export async function runImageGenerationStream({
       });
 
       await new Promise((resolve, reject) => {
+        const spawnEnv = {
+          ...process.env,
+          PATH: getBinarySearchDirs().join(path.delimiter),
+          PYTHONUNBUFFERED: '1',
+        };
+        if (disableHfXet) {
+          spawnEnv.HF_HUB_DISABLE_XET = '1';
+        }
         const child = spawn(binaryPath, args, {
           detached: true,
-          env: {
-            ...process.env,
-            PATH: getBinarySearchDirs().join(path.delimiter),
-            PYTHONUNBUFFERED: '1',
-          },
+          env: spawnEnv,
           stdio: ['ignore', 'pipe', 'pipe'],
         });
         activeJob.child = child;
@@ -1392,4 +1399,266 @@ export function cancelActiveJob(targetJobId) {
   }
 
   return { cancelled: true, jobId: activeJob.jobId };
+}
+
+const RELEVANT_HF_CACHE_RE = /(?:mflux|flux|qwen3|aiartlab|z-image)/i;
+
+export function getHfHubCacheDir() {
+  if (process.env.HF_HUB_CACHE && process.env.HF_HUB_CACHE.trim()) {
+    return path.resolve(process.env.HF_HUB_CACHE.trim());
+  }
+  const hfHome =
+    process.env.HF_HOME && process.env.HF_HOME.trim()
+      ? path.resolve(process.env.HF_HOME.trim())
+      : path.join(os.homedir(), '.cache', 'huggingface');
+  return path.join(hfHome, 'hub');
+}
+
+function repoKeyToId(repoKey) {
+  return repoKey.replace(/^models--/, '').replace(/--/g, '/');
+}
+
+function scanDirectoryMetrics(rootDir, baseDir = rootDir) {
+  let totalBytes = 0;
+  let completeFileCount = 0;
+  const incompleteFiles = [];
+
+  if (!fs.existsSync(rootDir)) {
+    return { totalBytes, completeFileCount, incompleteFiles };
+  }
+
+  let entries;
+  try {
+    entries = fs.readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return { totalBytes, completeFileCount, incompleteFiles };
+  }
+
+  for (const entry of entries) {
+    const fullPath = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      const sub = scanDirectoryMetrics(fullPath, baseDir);
+      totalBytes += sub.totalBytes;
+      completeFileCount += sub.completeFileCount;
+      incompleteFiles.push(...sub.incompleteFiles);
+    } else if (entry.isFile()) {
+      try {
+        const stat = fs.statSync(fullPath);
+        totalBytes += stat.size;
+        if (entry.name.endsWith('.incomplete')) {
+          incompleteFiles.push({
+            relativePath: path.relative(baseDir, fullPath),
+            sizeBytes: stat.size,
+            modifiedAt: stat.mtime.toISOString(),
+          });
+        } else {
+          completeFileCount += 1;
+        }
+      } catch {
+        // Ignore unreadable files
+      }
+    } else if (entry.isSymbolicLink()) {
+      completeFileCount += 1;
+    }
+  }
+
+  return { totalBytes, completeFileCount, incompleteFiles };
+}
+
+function assertConfinedInsideHub(hubRootReal, candidatePath) {
+  const realTarget = fs.realpathSync(candidatePath);
+  if (
+    realTarget !== hubRootReal &&
+    !realTarget.startsWith(`${hubRootReal}${path.sep}`)
+  ) {
+    throw new ImageGenError(
+      'Cache path escapes Hugging Face hub directory.',
+      403,
+      'PATH_CONFINEMENT_VIOLATION'
+    );
+  }
+  return realTarget;
+}
+
+export function inspectHfImageCache({ dbHandle }) {
+  const hubDir = getHfHubCacheDir();
+  const settings = dbHandle ? dbHandle.getSettings() : {};
+  const debugLogPath = path.join(os.homedir(), '.kora', 'logs', 'image-studio-last.log');
+  let logExists = false;
+  let logSizeBytes = 0;
+  try {
+    if (fs.existsSync(debugLogPath)) {
+      logExists = true;
+      logSizeBytes = fs.statSync(debugLogPath).size;
+    }
+  } catch {
+    // Ignore
+  }
+
+  const models = [];
+  let totalCacheBytes = 0;
+
+  if (fs.existsSync(hubDir)) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(hubDir, { withFileTypes: true });
+    } catch {
+      entries = [];
+    }
+
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !entry.name.startsWith('models--')) continue;
+      const modelDir = path.join(hubDir, entry.name);
+      const metrics = scanDirectoryMetrics(modelDir, modelDir);
+      totalCacheBytes += metrics.totalBytes;
+
+      if (RELEVANT_HF_CACHE_RE.test(entry.name)) {
+        models.push({
+          repoKey: entry.name,
+          repoId: repoKeyToId(entry.name),
+          totalBytes: metrics.totalBytes,
+          completeFileCount: metrics.completeFileCount,
+          incompleteFiles: metrics.incompleteFiles,
+          hasIncomplete: metrics.incompleteFiles.length > 0,
+        });
+      }
+    }
+  }
+
+  models.sort((a, b) => {
+    if (a.hasIncomplete !== b.hasIncomplete) return a.hasIncomplete ? -1 : 1;
+    return b.totalBytes - a.totalBytes;
+  });
+
+  return {
+    cacheRoot: hubDir,
+    totalCacheBytes,
+    models,
+    disableXet: Boolean(settings.imageDisableHfXet),
+    logPath: debugLogPath,
+    logExists,
+    logSizeBytes,
+    jobRunning: Boolean(activeJob),
+  };
+}
+
+function collectIncompleteFiles(dirPath, hubRootReal, found = []) {
+  let entries;
+  try {
+    entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  } catch {
+    return found;
+  }
+
+  for (const entry of entries) {
+    const fullPath = path.join(dirPath, entry.name);
+    if (entry.isSymbolicLink()) {
+      // Skip symlinks to avoid following links outside the cache root
+      continue;
+    }
+    if (entry.isDirectory()) {
+      const realDir = assertConfinedInsideHub(hubRootReal, fullPath);
+      collectIncompleteFiles(realDir, hubRootReal, found);
+    } else if (entry.isFile() && entry.name.endsWith('.incomplete')) {
+      const realFile = assertConfinedInsideHub(hubRootReal, fullPath);
+      found.push(realFile);
+    }
+  }
+  return found;
+}
+
+export function clearHfIncompleteShards() {
+  if (activeJob) {
+    throw new ImageGenError(
+      'Cannot clear cache while an image generation job is running.',
+      409,
+      'JOB_RUNNING'
+    );
+  }
+
+  const hubDir = getHfHubCacheDir();
+  if (!fs.existsSync(hubDir)) {
+    return { removedCount: 0, reclaimedBytes: 0, errors: [] };
+  }
+
+  const hubRootReal = fs.realpathSync(hubDir);
+  const targets = collectIncompleteFiles(hubRootReal, hubRootReal, []);
+  let removedCount = 0;
+  let reclaimedBytes = 0;
+  const errors = [];
+
+  for (const filePath of targets) {
+    try {
+      const realFile = assertConfinedInsideHub(hubRootReal, filePath);
+      const size = fs.statSync(realFile).size;
+      fs.unlinkSync(realFile);
+      removedCount += 1;
+      reclaimedBytes += size;
+
+      // Also remove matching stale .lock file if it exists right alongside
+      const basePrefix = realFile.replace(/\.incomplete$/, '');
+      const lockCandidate = `${basePrefix}.lock`;
+      if (fs.existsSync(lockCandidate)) {
+        try {
+          const lstat = fs.lstatSync(lockCandidate);
+          if (!lstat.isSymbolicLink() && lstat.isFile()) {
+            const realLock = assertConfinedInsideHub(hubRootReal, lockCandidate);
+            fs.unlinkSync(realLock);
+          }
+        } catch {
+          // Ignore lock cleanup errors
+        }
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return { removedCount, reclaimedBytes, errors };
+}
+
+export function deleteHfCacheRepo(repoKey) {
+  if (activeJob) {
+    throw new ImageGenError(
+      'Cannot delete model cache while an image generation job is running.',
+      409,
+      'JOB_RUNNING'
+    );
+  }
+
+  if (
+    typeof repoKey !== 'string' ||
+    !repoKey.startsWith('models--') ||
+    repoKey.includes('..') ||
+    repoKey.includes('/') ||
+    repoKey.includes('\\')
+  ) {
+    throw new ImageGenError('Invalid model cache repository key.', 400, 'INVALID_REPO_KEY');
+  }
+
+  const hubDir = getHfHubCacheDir();
+  if (!fs.existsSync(hubDir)) {
+    throw new ImageGenError('Hugging Face cache directory not found.', 404, 'CACHE_NOT_FOUND');
+  }
+
+  const hubRootReal = fs.realpathSync(hubDir);
+  const candidate = path.join(hubRootReal, repoKey);
+  if (!fs.existsSync(candidate)) {
+    throw new ImageGenError('Model cache directory not found.', 404, 'REPO_NOT_FOUND');
+  }
+
+  const lstat = fs.lstatSync(candidate);
+  if (lstat.isSymbolicLink()) {
+    throw new ImageGenError('Refusing to delete symbolic link cache entry.', 403, 'PATH_CONFINEMENT_VIOLATION');
+  }
+
+  const realTarget = assertConfinedInsideHub(hubRootReal, candidate);
+  const metrics = scanDirectoryMetrics(realTarget, realTarget);
+  fs.rmSync(realTarget, { recursive: true, force: true });
+  return {
+    deleted: true,
+    repoKey,
+    repoId: repoKeyToId(repoKey),
+    reclaimedBytes: metrics.totalBytes,
+  };
 }

@@ -93,6 +93,18 @@ const MODEL_CARDS = [
 
 const MILESTONE_CARDS = [
   {
+    date: 'v1.2.0 · Jan 1, 2027',
+    title: 'Setup Wizard & Cache Manager',
+    desc: 'Guided hardware/disk/dependency checklist with streaming gemma4:e4b pull, HF incomplete shard cleanup, and HF_HUB_DISABLE_XET=1 stability toggle.',
+    to: '/docs/setup-backups-updates',
+  },
+  {
+    date: 'v1.2.0 · Jan 1, 2027',
+    title: 'Opt-In Updates & Portable Backups',
+    desc: 'Offline-first GitHub update checker (off by default), Obsidian-ready Markdown chat export, and secret-stripped .zip backup/restore.',
+    to: '/docs/setup-backups-updates',
+  },
+  {
     date: 'v1.1.0 · Dec 21, 2026',
     title: 'Offline Image Studio (mflux)',
     desc: 'Local Apple Silicon generation & multi-turn editing, verified Ollama /api/ps unload, SSE progress stages, Before/After compare, and Images gallery.',
@@ -181,9 +193,9 @@ export function HomePage() {
       <section className="hero-section">
         <div className="hero-radial-glow" aria-hidden="true" />
         <div className="site-container hero-inner">
-          <Link to="/docs/image-studio" className="hero-eyebrow">
+          <Link to="/docs/changelog" className="hero-eyebrow">
             <KoraLogo size={20} isLoading={true} speed={0.7} />
-            <span>v1.1.0 &middot; Image Studio is here &rarr;</span>
+            <span>v1.2.0 &middot; Onboarding, Reliability &amp; Portability &rarr;</span>
           </Link>
 
           <ScrollReveal as="h1" containerClassName="hero-title">

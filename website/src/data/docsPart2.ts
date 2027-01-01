@@ -254,7 +254,7 @@ npm install
               ['ERR_CONNECTION_REFUSED on launch', 'Check ~/.kora/kora.log. Verify Node.js 20+ is installed (brew install node) and port 3001 is free.'],
               ['EADDRINUSE: address already in use :::3001', 'Run ./scripts/stop-kora.sh or lsof -i :3001 and stop the existing process.'],
               ['mflux-generate-flux2: command not found', 'Run uv tool update-shell (writes ~/.zshenv) and then source ~/.zshenv. Kora.app automatically checks ~/.local/bin even from Finder.'],
-              ['Slow or reset HF Xet download (Connection reset by peer on text_encoder/0.safetensors)', 'Plug into AC power, enable Small Text Encoder in Settings → Image Studio (cuts ~2.13 GB download/memory), or retry with HF_HUB_DISABLE_XET=1.'],
+              ['Slow or reset HF Xet download (Connection reset by peer on text_encoder/0.safetensors)', 'Open Settings → Image Studio, click Clear Incomplete Shards in the Model Cache panel, and enable Disable HF Xet (Stable Downloads) (HF_HUB_DISABLE_XET=1).'],
               ['Where to inspect raw Image Studio failures', 'Open ~/.kora/logs/image-studio-last.log (or temp-dir fallback if home logs dir is unavailable) to view the exact mflux command, stderr, and exit code.'],
               ['"whisper-cli was not found"', 'Install whisper.cpp (brew install whisper-cpp) and place ggml-base.en.bin in ~/.kora/models/.'],
               ['Microphone permission denied in Kora.app', 'Check System Settings → Privacy & Security → Microphone and ensure Kora is allowed.'],
@@ -362,6 +362,7 @@ which mflux-generate-flux2 mflux-generate-flux2-edit`,
               'Iterative Edits & Lineage: Click Edit on any generated card (or attach/paste an image while Image mode is active) to invoke mflux-generate-flux2-edit --image-paths and track parent-child chains via /api/images/chain/:id.',
               'GeneratedImageCard Controls: Live SSE progress stages, 1 s elapsed timer, Cancel (process-group SIGTERM → SIGKILL), lightbox, Variation, draggable Before/After Compare slider, Inspect metadata, Copy Prompt, Download PNG, and Ask Vision handoff.',
               'Images Gallery: Browse, search, inspect, and delete all creations in the sidebar Images tab (backed by the generated_images table in data/kora.db).',
+              'Model Cache Manager (v1.2.0): Inspect cached Hugging Face weights in Settings → Image Studio, safely remove stalled *.incomplete shards (realpathSync-confined, 409 lock while generating), delete individual repos, copy ~/.kora/logs/image-studio-last.log, or toggle Disable HF Xet (HF_HUB_DISABLE_XET=1).',
             ],
           },
         ],
@@ -385,11 +386,81 @@ which mflux-generate-flux2 mflux-generate-flux2-edit`,
     ],
   },
   {
+    slug: 'setup-backups-updates',
+    title: 'Setup Wizard, Updates & Backups',
+    category: 'Capabilities',
+    summary:
+      'First-run dependency checklist, opt-in GitHub update checker, Obsidian/Notion Markdown chat export, and portable secret-stripped .zip backups.',
+    sections: [
+      {
+        id: 'setup-wizard',
+        heading: 'First-Run Setup Wizard',
+        blocks: [
+          {
+            type: 'paragraph',
+            text: 'On first launch (and anytime via Settings → General → Run Setup Wizard), Kora checks Apple Silicon hardware, unified memory tier, free disk space (< 15 GB warning), Ollama, whisper.cpp, and mflux across $PATH, ~/.local/bin, /opt/homebrew/bin, and /usr/local/bin.',
+          },
+          {
+            type: 'list',
+            items: [
+              'One-click streaming Ollama pull for gemma4:e4b with live progress, Cancel button, and strict model-name validation.',
+              'Auto-enables Small Text Encoder (~2.4 GB vs ~8.0 GB, 256-token prompt cap) and Small VAE Decoder on Macs with ≤ 18 GB unified memory.',
+              'Copyable install commands for missing optional dependencies (whisper-cpp, mflux via uv).',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'opt-in-updates',
+        heading: 'Opt-In In-App Update Checker',
+        blocks: [
+          {
+            type: 'paragraph',
+            text: 'To keep Kora strictly offline by default, autoCheckUpdates is false on fresh installs. Enable it in the Setup Wizard or Settings → General → Updates, or click Check for updates manually anytime. Results are cached for 6 hours, compared strictly via SemVer against GitHub Releases latest, and degrade silently when offline.',
+          },
+        ],
+      },
+      {
+        id: 'portable-backups',
+        heading: 'Portable Backups & Markdown Export',
+        blocks: [
+          {
+            type: 'list',
+            items: [
+              'Chat Markdown Export: Click the download icon on any chat in the sidebar to export Obsidian/Notion-ready Markdown with YAML frontmatter, fenced code blocks, RAG citations, and image prompts.',
+              'Full .zip Backup Export: Safely checkpoints SQLite (wal_checkpoint(PASSIVE) + VACUUM INTO), copies data/images/ (excluding tmp/), archives via /usr/bin/ditto, and strips geminiApiKey from the snapshot copy by default unless Include API secrets is checked.',
+              'Safe .zip Restore: Validates archive entries against zip-slip traversal, checks SQLite format 3 magic bytes, and snapshots your existing data directory to .bak-<timestamp> before swapping.',
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: 'changelog',
-    title: 'Changelog (v1.1.0 & v1.0.0)',
+    title: 'Changelog (v1.2.0, v1.1.0 & v1.0.0)',
     category: 'Reference',
     summary: 'Complete release history for Kora, synced with CHANGELOG.md.',
     sections: [
+      {
+        id: 'v1-2-0',
+        heading: 'v1.2.0 — 2027-01-01',
+        blocks: [
+          {
+            type: 'paragraph',
+            text: 'First official GitHub Release published since v1.0.0 — bundles v1.1.0 Image Studio alongside onboarding, reliability, and portability upgrades.',
+          },
+          {
+            type: 'list',
+            items: [
+              'Added: First-run Setup Wizard (server/system.js, SetupWizard.tsx) with hardware/RAM/disk checks, Finder-safe dependency detection, streaming gemma4:e4b pull with cancel & regex guard, and ≤ 18 GB small-encoder defaults.',
+              'Added: Image Studio Model Cache Manager (server/imageGen.js, SettingsModal.tsx) with HF_HUB_CACHE inspection, realpathSync-confined Clear Incomplete Shards & per-repo deletion (409 lock), log path copy, and HF_HUB_DISABLE_XET=1 stability toggle.',
+              'Added: Opt-in In-App Update Checker (server/updates.js, UpdateModal.tsx, Sidebar.tsx) with autoCheckUpdates: false default, 6 h TTL cache, strict SemVer compare, and offline-safe degradation.',
+              'Added: Portable Backup & Markdown Export (server/backup.js) with Obsidian/Notion .md export and full .zip backup/restore (secrets stripped by default, zip-slip & SQLite magic checks, .bak-<timestamp> safeguard).',
+            ],
+          },
+        ],
+      },
       {
         id: 'v1-1-0',
         heading: 'v1.1.0 — 2026-12-21',

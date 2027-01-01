@@ -7,8 +7,10 @@ import { KoraLogo } from './components/KoraLogo';
 import type { PreviewTriggerInfo } from './components/MarkdownContent';
 import { PromptBar, type VisionNotice } from './components/PromptBar';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
+import { SetupWizard } from './components/SetupWizard';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
+import { UpdateModal } from './components/UpdateModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { deriveChatTitle, useChats } from './hooks/useChats';
 import { useMcpServers } from './hooks/useMcpServers';
@@ -38,6 +40,7 @@ import type {
   RagSource,
   ThinkingMode,
   ToolTraceItem,
+  UpdateCheckResponse,
 } from './types';
 import {
   fetchImageAsRawBase64,
@@ -65,6 +68,9 @@ import {
 export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('general');
+  const [setupWizardOpen, setSetupWizardOpen] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResponse | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth <= 768 : false
   );
@@ -203,6 +209,29 @@ export function App() {
     }
   }, []);
 
+  const checkForUpdatesNow = useCallback(async (force = false) => {
+    try {
+      const res = await fetch(
+        `/api/system/check-update${force ? '?force=1' : ''}`
+      );
+      if (!res.ok) return null;
+      const data = (await res.json()) as UpdateCheckResponse;
+      setUpdateInfo(data);
+      return data;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const handleExportChatMarkdown = useCallback((chatId: string) => {
+    const link = document.createElement('a');
+    link.href = `/api/conversations/${encodeURIComponent(chatId)}/export?format=md`;
+    link.download = `kora-chat-${chatId.slice(0, 8)}.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }, []);
+
   // Boot sequence: one-time migration -> load settings, chats, memories, models
   useEffect(() => {
     let cancelled = false;
@@ -211,6 +240,12 @@ export function App() {
       if (cancelled) return;
       const loaded = await loadSettings();
       if (cancelled) return;
+      if (!loaded.setupWizardDismissed) {
+        setSetupWizardOpen(true);
+      }
+      if (loaded.autoCheckUpdates) {
+        void checkForUpdatesNow(false);
+      }
       await Promise.all([
         loadChats(),
         loadMemories(),
@@ -222,7 +257,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [loadChats, loadMcpServers, loadMemories, loadSettings, refreshImageStatus, refreshModels]);
+  }, [checkForUpdatesNow, loadChats, loadMcpServers, loadMemories, loadSettings, refreshImageStatus, refreshModels]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme);
@@ -1506,6 +1541,11 @@ export function App() {
         }}
         onRenameChat={renameChat}
         onDeleteChat={handleDeleteChat}
+        onExportChatMarkdown={handleExportChatMarkdown}
+        availableUpdateVersion={
+          updateInfo?.updateAvailable ? updateInfo.latestVersion : null
+        }
+        onOpenUpdateModal={() => setUpdateModalOpen(true)}
         onToggleTheme={handleToggleTheme}
         onOpenSettings={() => {
           setSettingsInitialTab('general');
@@ -1612,6 +1652,10 @@ export function App() {
               onRegenerateImageVariation={handleRegenerateImageVariation}
               onInspectImageWithVision={(img) => {
                 void handleInspectImageWithVision(img);
+              }}
+              onRetryWithoutXet={() => {
+                updateSettings({ imageDisableHfXet: true });
+                showToast('HF Xet disabled — retry image generation for stable downloads');
               }}
             />
           ) : (
@@ -1722,7 +1766,30 @@ export function App() {
         onDeleteMcpServer={deleteMcpServer}
         onReconnectMcpServer={reconnectMcpServer}
         onImportJsonBackup={handleImportJsonBackup}
+        onOpenSetupWizard={() => setSetupWizardOpen(true)}
+        onCheckForUpdates={() => checkForUpdatesNow(true)}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <SetupWizard
+        open={setupWizardOpen}
+        settings={settings}
+        onUpdateSettings={updateSettings}
+        onRefreshModels={() => {
+          void refreshModels(selectedModel);
+        }}
+        onClose={(dismissed) => {
+          setSetupWizardOpen(false);
+          if (dismissed && !settings.setupWizardDismissed) {
+            updateSettings({ setupWizardDismissed: true });
+          }
+        }}
+      />
+
+      <UpdateModal
+        open={updateModalOpen}
+        updateInfo={updateInfo}
+        onClose={() => setUpdateModalOpen(false)}
       />
 
       {memoryUpdatedNotice && (

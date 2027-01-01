@@ -17,6 +17,13 @@ import {
 import type { GeneratedImageRecord, ImageGenerationProgress, Theme } from '../types';
 import { ElectricBorder } from './ElectricBorder';
 
+export function isXetDownloadError(message?: string | null): boolean {
+  if (!message) return false;
+  return /(?:connection reset by peer|xet|xorbs|hf\.co.*timeout|timed out.*hf\.co)/i.test(
+    message
+  );
+}
+
 interface GeneratedImageCardProps {
   generatedImage?: GeneratedImageRecord;
   progress?: ImageGenerationProgress;

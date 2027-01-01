@@ -271,10 +271,94 @@ export interface KoraSettings {
   imageSmallDecoder: boolean;
   imageNoExif: boolean;
   imageEnhancePrompt: boolean;
+  imageDisableHfXet: boolean;
   geminiApiKey?: string;
   geminiKeyConfigured?: boolean;
   clearGeminiApiKey?: boolean;
   geminiImageSize: GeminiImageSize;
+  setupWizardDismissed: boolean;
+  autoCheckUpdates: boolean;
+}
+
+export interface SystemDependenciesResponse {
+  hardware: {
+    platform: string;
+    arch: string;
+    isAppleSilicon: boolean;
+    totalRamGb: number;
+    homeFreeBytes: number | null;
+    dataFreeBytes: number | null;
+    lowDiskSpace: boolean;
+    dataDir: string;
+  };
+  ollama: {
+    installed: boolean;
+    binaryPath: string | null;
+    version: string | null;
+    host: string;
+    reachable: boolean;
+    installedModels: string[];
+    recommendedModel: string;
+    hasRecommendedModel: boolean;
+  };
+  whisper: {
+    installed: boolean;
+    binaryPath: string | null;
+    modelFound: boolean;
+    modelPath: string | null;
+  };
+  mflux: {
+    installed: boolean;
+    flux2Path: string | null;
+    flux2EditPath: string | null;
+    version: string | null;
+    flux2WeightsCached: boolean;
+    recommendSmallEncoders: boolean;
+  };
+  setupWizardDismissed: boolean;
+  autoCheckUpdates: boolean;
+}
+
+export interface HfCacheIncompleteFile {
+  relativePath: string;
+  sizeBytes: number;
+  modifiedAt: string;
+}
+
+export interface HfCacheModelEntry {
+  repoKey: string;
+  repoId: string;
+  totalBytes: number;
+  completeFileCount: number;
+  incompleteFiles: HfCacheIncompleteFile[];
+  hasIncomplete: boolean;
+}
+
+export interface HfImageCacheResponse {
+  cacheRoot: string;
+  totalCacheBytes: number;
+  models: HfCacheModelEntry[];
+  disableXet: boolean;
+  logPath: string;
+  logExists: boolean;
+  logSizeBytes: number;
+  jobRunning: boolean;
+}
+
+export interface UpdateCheckResponse {
+  currentVersion: string;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  releaseUrl?: string;
+  notesSummary?: string[];
+  dmgUrl?: string | null;
+  zipUrl?: string | null;
+  checksumsUrl?: string | null;
+  publishedAt?: string | null;
+  checkedAt?: string;
+  offline?: boolean;
+  cached?: boolean;
+  error?: string;
 }
 
 export type McpTransportType = 'stdio' | 'http';

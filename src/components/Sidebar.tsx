@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Download,
   Image as ImageIcon,
   Menu,
   MessageSquare,
@@ -28,6 +29,9 @@ interface SidebarProps {
   onSelectView?: (view: 'chat' | 'images') => void;
   onRenameChat: (chatId: string, newTitle: string) => void;
   onDeleteChat: (chatId: string) => void;
+  onExportChatMarkdown?: (chatId: string) => void;
+  availableUpdateVersion?: string | null;
+  onOpenUpdateModal?: () => void;
   onToggleTheme: (buttonEl?: HTMLElement | null) => void;
   onOpenSettings: () => void;
 }
@@ -59,6 +63,9 @@ export function Sidebar({
   onSelectView,
   onRenameChat,
   onDeleteChat,
+  onExportChatMarkdown,
+  availableUpdateVersion,
+  onOpenUpdateModal,
   onToggleTheme,
   onOpenSettings,
 }: SidebarProps) {
@@ -338,6 +345,20 @@ export function Sidebar({
                             {chat.title}
                           </span>
                           <div className="recent-actions">
+                            {onExportChatMarkdown && (
+                              <button
+                                type="button"
+                                className="recent-action-btn"
+                                title="Export as Markdown"
+                                aria-label={`Export ${chat.title} as Markdown`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onExportChatMarkdown(chat.id);
+                                }}
+                              >
+                                <Download size={13} />
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="recent-action-btn"
@@ -374,6 +395,18 @@ export function Sidebar({
         )}
 
         <div className="sidebar-footer">
+          {availableUpdateVersion && onOpenUpdateModal && (
+            <button
+              type="button"
+              className="sidebar-update-pill"
+              onClick={onOpenUpdateModal}
+              title={`Update available: v${availableUpdateVersion}`}
+              aria-label={`Update available: v${availableUpdateVersion}`}
+            >
+              <span className="sidebar-update-dot" />
+              {!collapsed && <span>v{availableUpdateVersion}</span>}
+            </button>
+          )}
           <button
             type="button"
             className="theme-toggle-btn"

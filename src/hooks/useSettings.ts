@@ -40,9 +40,12 @@ export const DEFAULT_SETTINGS: KoraSettings = {
   imageSmallDecoder: true,
   imageNoExif: true,
   imageEnhancePrompt: false,
+  imageDisableHfXet: false,
   geminiApiKey: '',
   geminiKeyConfigured: false,
   geminiImageSize: '1K',
+  setupWizardDismissed: false,
+  autoCheckUpdates: false,
 };
 
 function clampTemperature(value: number): number {
@@ -188,9 +191,21 @@ function normalizeSettings(raw: Partial<KoraSettings> | undefined): KoraSettings
       typeof raw?.imageEnhancePrompt === 'boolean'
         ? raw.imageEnhancePrompt
         : DEFAULT_SETTINGS.imageEnhancePrompt,
+    imageDisableHfXet:
+      typeof raw?.imageDisableHfXet === 'boolean'
+        ? raw.imageDisableHfXet
+        : DEFAULT_SETTINGS.imageDisableHfXet,
     geminiApiKey: '',
     geminiKeyConfigured: Boolean(raw?.geminiKeyConfigured),
     geminiImageSize: raw?.geminiImageSize === '2K' ? '2K' : '1K',
+    setupWizardDismissed:
+      typeof raw?.setupWizardDismissed === 'boolean'
+        ? raw.setupWizardDismissed
+        : DEFAULT_SETTINGS.setupWizardDismissed,
+    autoCheckUpdates:
+      typeof raw?.autoCheckUpdates === 'boolean'
+        ? raw.autoCheckUpdates
+        : DEFAULT_SETTINGS.autoCheckUpdates,
   };
 }
 

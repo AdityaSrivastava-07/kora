@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Database,
   Download,
   FolderArchive,
@@ -15,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Square,
   Trash2,
   Upload,
@@ -23,6 +26,7 @@ import {
 } from 'lucide-react';
 import type {
   GeminiImageSize,
+  HfImageCacheResponse,
   ImageAspectRatio,
   ImageProvider,
   ImageQualityPreset,
@@ -34,6 +38,7 @@ import type {
   MemoryItem,
   TrainingExample,
   TtsEngine,
+  UpdateCheckResponse,
   VoiceStatusResponse,
 } from '../types';
 import type { McpServerInput } from '../hooks/useMcpServers';
@@ -66,6 +71,8 @@ interface SettingsModalProps {
     importedChats: number;
     importedMemories: number;
   }>;
+  onOpenSetupWizard?: () => void;
+  onCheckForUpdates?: () => Promise<UpdateCheckResponse | null>;
   onClose: () => void;
 }
 
@@ -170,6 +177,8 @@ export function SettingsModal({
   onDeleteMcpServer,
   onReconnectMcpServer,
   onImportJsonBackup,
+  onOpenSetupWizard,
+  onCheckForUpdates,
   onClose,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
@@ -184,7 +193,22 @@ export function SettingsModal({
   // DB size & import status
   const [dbSizeBytes, setDbSizeBytes] = useState<number | null>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [includeSecretsInBackup, setIncludeSecretsInBackup] = useState(false);
+  const [exportingZip, setExportingZip] = useState(false);
+  const [restoringZip, setRestoringZip] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const restoreZipInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Update check state
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
+
+  // HF Image cache state
+  const [imageCache, setImageCache] = useState<HfImageCacheResponse | null>(null);
+  const [loadingImageCache, setLoadingImageCache] = useState(false);
+  const [clearingIncomplete, setClearingIncomplete] = useState(false);
+  const [cacheNotice, setCacheNotice] = useState<string | null>(null);
+  const [copiedLogPath, setCopiedLogPath] = useState(false);
 
   // Tools & MCP states
   const [notesStats, setNotesStats] = useState<{
@@ -235,6 +259,17 @@ export function SettingsModal({
   const [geminiKeyMsg, setGeminiKeyMsg] = useState<string | null>(null);
   const imageStatus = localImageStatus || externalImageStatus || null;
 
+  const fetchImageCache = () => {
+    setLoadingImageCache(true);
+    void fetch('/api/images/cache')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: HfImageCacheResponse | null) => {
+        if (d) setImageCache(d);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingImageCache(false));
+  };
+
   const fetchImageStatus = () => {
     setLoadingImageStatus(true);
     void fetch('/api/images/status')
@@ -244,6 +279,7 @@ export function SettingsModal({
       })
       .catch(() => {})
       .finally(() => setLoadingImageStatus(false));
+    fetchImageCache();
     onRefreshImageStatus?.();
   };
 
@@ -516,6 +552,88 @@ export function SettingsModal({
                   <span className="settings-switch-thumb" />
                 </button>
               </div>
+
+              <div className="settings-divider" />
+
+              {onOpenSetupWizard && (
+                <div className="settings-toggle-row">
+                  <div className="settings-toggle-info">
+                    <span className="settings-label">Onboarding Checklist</span>
+                    <span className="settings-helper">
+                      Re-check Ollama, whisper.cpp, mflux, memory tier, and disk space
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="training-btn secondary"
+                    onClick={() => {
+                      onClose();
+                      onOpenSetupWizard();
+                    }}
+                  >
+                    <Sparkles size={13} />
+                    <span>Run Setup Wizard</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="settings-toggle-row">
+                <div className="settings-toggle-info">
+                  <span className="settings-label" id="auto-update-label">
+                    Check for updates automatically
+                  </span>
+                  <span className="settings-helper">
+                    Off by default for strict offline privacy. Queries GitHub releases only when enabled.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.autoCheckUpdates}
+                  aria-labelledby="auto-update-label"
+                  className={`settings-switch ${settings.autoCheckUpdates ? 'on' : ''}`}
+                  onClick={() =>
+                    onUpdateSettings({
+                      autoCheckUpdates: !settings.autoCheckUpdates,
+                    })
+                  }
+                >
+                  <span className="settings-switch-thumb" />
+                </button>
+              </div>
+
+              {onCheckForUpdates && (
+                <div className="settings-field" style={{ marginTop: -4 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <button
+                      type="button"
+                      className="training-btn secondary"
+                      disabled={checkingUpdates}
+                      onClick={() => {
+                        setCheckingUpdates(true);
+                        setUpdateCheckMsg(null);
+                        void onCheckForUpdates()
+                          .then((res) => {
+                            if (!res || res.offline) {
+                              setUpdateCheckMsg('Offline or unable to reach GitHub releases.');
+                            } else if (res.updateAvailable && res.latestVersion) {
+                              setUpdateCheckMsg(`Update available: v${res.latestVersion}`);
+                            } else {
+                              setUpdateCheckMsg(`Up to date (v${res.currentVersion}).`);
+                            }
+                          })
+                          .finally(() => setCheckingUpdates(false));
+                      }}
+                    >
+                      <RefreshCw size={13} className={checkingUpdates ? 'spin-icon' : undefined} />
+                      <span>Check for updates</span>
+                    </button>
+                    {updateCheckMsg && (
+                      <span className="settings-helper">{updateCheckMsg}</span>
+                    )}
+                  </div>
+                </div>
+              )}
             </>
           )}
 
@@ -1921,6 +2039,177 @@ export function SettingsModal({
                       <span className="settings-switch-thumb" />
                     </button>
                   </div>
+
+                  <div className="settings-toggle-row">
+                    <div className="settings-toggle-info">
+                      <span className="settings-label">Disable HF Xet (Stable Downloads)</span>
+                      <span className="settings-helper">
+                        Passes <code>HF_HUB_DISABLE_XET=1</code> to avoid reset/throttle stalls on large model shards
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.imageDisableHfXet}
+                      className={`settings-switch mini ${settings.imageDisableHfXet ? 'on' : ''}`}
+                      onClick={() =>
+                        onUpdateSettings({ imageDisableHfXet: !settings.imageDisableHfXet })
+                      }
+                    >
+                      <span className="settings-switch-thumb" />
+                    </button>
+                  </div>
+
+                  <div className="tools-settings-card" style={{ marginTop: 8 }}>
+                    <div className="settings-field-header">
+                      <span className="settings-label">Model Cache</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {imageCache && (
+                          <span className="training-counter">
+                            {formatBytes(imageCache.totalCacheBytes)} total
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="training-btn secondary"
+                          disabled={loadingImageCache}
+                          onClick={fetchImageCache}
+                          style={{ padding: '4px 8px', fontSize: 12 }}
+                        >
+                          <RefreshCw
+                            size={12}
+                            className={loadingImageCache ? 'spin-icon' : undefined}
+                          />
+                          <span>Refresh</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {imageCache && imageCache.models.length > 0 ? (
+                      <div className="cache-repo-list">
+                        {imageCache.models.map((repo) => (
+                          <div key={repo.repoKey} className="cache-repo-row">
+                            <div className="cache-repo-meta">
+                              <span className="cache-repo-name">{repo.repoId}</span>
+                              <span className="settings-helper">
+                                {formatBytes(repo.totalBytes)} · {repo.completeFileCount} file(s)
+                                {repo.hasIncomplete && (
+                                  <span className="cache-warn-inline">
+                                    {' '}
+                                    · <AlertTriangle size={11} style={{ verticalAlign: '-1px' }} />{' '}
+                                    {repo.incompleteFiles.length} incomplete
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="recent-action-btn delete"
+                              title={`Delete cached weights for ${repo.repoId}`}
+                              disabled={imageCache.jobRunning}
+                              onClick={() => {
+                                if (
+                                  !window.confirm(
+                                    `Remove cached weights for ${repo.repoId} (${formatBytes(repo.totalBytes)})?`
+                                  )
+                                ) {
+                                  return;
+                                }
+                                void fetch(
+                                  `/api/images/cache/${encodeURIComponent(repo.repoKey)}`,
+                                  { method: 'DELETE' }
+                                )
+                                  .then((r) => r.json())
+                                  .then((d: { reclaimedBytes?: number; error?: string }) => {
+                                    if (d.error) {
+                                      setCacheNotice(d.error);
+                                    } else {
+                                      setCacheNotice(
+                                        `Removed ${repo.repoId} (reclaimed ${formatBytes(d.reclaimedBytes || 0)}).`
+                                      );
+                                      fetchImageCache();
+                                    }
+                                  })
+                                  .catch(() => setCacheNotice('Failed to delete cache repo.'));
+                              }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="settings-helper">
+                        No Image Studio weights cached in Hugging Face Hub yet.
+                      </div>
+                    )}
+
+                    <div className="training-download-group" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="training-btn secondary"
+                        disabled={
+                          clearingIncomplete ||
+                          !imageCache?.models.some((m) => m.hasIncomplete) ||
+                          Boolean(imageCache?.jobRunning)
+                        }
+                        onClick={() => {
+                          setClearingIncomplete(true);
+                          setCacheNotice(null);
+                          void fetch('/api/images/cache/incomplete', { method: 'DELETE' })
+                            .then((r) => r.json())
+                            .then(
+                              (d: {
+                                removedCount?: number;
+                                reclaimedBytes?: number;
+                                error?: string;
+                              }) => {
+                                if (d.error) {
+                                  setCacheNotice(d.error);
+                                } else {
+                                  setCacheNotice(
+                                    `Cleared ${d.removedCount ?? 0} incomplete shard(s) (reclaimed ${formatBytes(d.reclaimedBytes ?? 0)}).`
+                                  );
+                                  fetchImageCache();
+                                }
+                              }
+                            )
+                            .catch(() => setCacheNotice('Failed to clear incomplete shards.'))
+                            .finally(() => setClearingIncomplete(false));
+                        }}
+                      >
+                        <Trash2 size={13} />
+                        <span>
+                          {clearingIncomplete ? 'Clearing…' : 'Clear Incomplete Shards'}
+                        </span>
+                      </button>
+
+                      {imageCache?.logPath && (
+                        <button
+                          type="button"
+                          className="training-btn secondary"
+                          onClick={() => {
+                            void navigator.clipboard
+                              .writeText(imageCache.logPath)
+                              .then(() => {
+                                setCopiedLogPath(true);
+                                window.setTimeout(() => setCopiedLogPath(false), 1800);
+                              })
+                              .catch(() => {});
+                          }}
+                        >
+                          {copiedLogPath ? <Check size={13} /> : <Copy size={13} />}
+                          <span>{copiedLogPath ? 'Copied Log Path' : 'Copy Log Path'}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {cacheNotice && (
+                      <div className="settings-helper" style={{ marginTop: 6 }}>
+                        {cacheNotice}
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="tools-settings-card">
@@ -2160,6 +2449,116 @@ export function SettingsModal({
                   >
                     <Upload size={14} />
                     <span>Import JSON</span>
+                  </button>
+                </div>
+
+                <div className="settings-divider" style={{ margin: '12px 0' }} />
+
+                <div className="settings-field-header">
+                  <span className="settings-label">Full Portable Backup (.zip)</span>
+                </div>
+                <label className="wizard-optin-row" style={{ marginBottom: 8 }}>
+                  <input
+                    type="checkbox"
+                    checked={includeSecretsInBackup}
+                    onChange={(e) => setIncludeSecretsInBackup(e.target.checked)}
+                  />
+                  <span>Include API secrets (Gemini BYOK key) in backup archive</span>
+                </label>
+                <div className="training-download-group">
+                  <button
+                    type="button"
+                    className="training-btn"
+                    disabled={exportingZip}
+                    onClick={() => {
+                      setExportingZip(true);
+                      setImportStatus(null);
+                      void fetch('/api/system/backup/export', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ includeSecrets: includeSecretsInBackup }),
+                      })
+                        .then(async (res) => {
+                          if (!res.ok) {
+                            const err = (await res.json().catch(() => ({}))) as { error?: string };
+                            throw new Error(err.error || 'Backup export failed.');
+                          }
+                          const blob = await res.blob();
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          const today = new Date().toISOString().slice(0, 10);
+                          a.href = url;
+                          a.download = `kora-backup-${today}.zip`;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          URL.revokeObjectURL(url);
+                          setImportStatus(`Exported kora-backup-${today}.zip.`);
+                        })
+                        .catch((err) => {
+                          setImportStatus(
+                            err instanceof Error ? err.message : 'Backup export failed.'
+                          );
+                        })
+                        .finally(() => setExportingZip(false));
+                    }}
+                  >
+                    <FolderArchive size={14} />
+                    <span>{exportingZip ? 'Exporting…' : 'Export Full Backup (.zip)'}</span>
+                  </button>
+
+                  <input
+                    ref={restoreZipInputRef}
+                    type="file"
+                    accept=".zip,application/zip"
+                    className="visually-hidden-input"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      if (
+                        !window.confirm(
+                          'Restore this backup? Your current data directory will be saved as a .bak snapshot first.'
+                        )
+                      ) {
+                        return;
+                      }
+                      setRestoringZip(true);
+                      setImportStatus(null);
+                      try {
+                        const buf = await file.arrayBuffer();
+                        const res = await fetch('/api/system/backup/import', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/zip' },
+                          body: buf,
+                        });
+                        const data = (await res.json().catch(() => ({}))) as {
+                          message?: string;
+                          error?: string;
+                        };
+                        if (!res.ok) {
+                          throw new Error(data.error || 'Restore failed.');
+                        }
+                        setImportStatus(
+                          data.message || 'Backup restored. Please relaunch Kora.'
+                        );
+                      } catch (err) {
+                        setImportStatus(
+                          err instanceof Error ? err.message : 'Restore failed.'
+                        );
+                      } finally {
+                        setRestoringZip(false);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="training-btn secondary"
+                    disabled={restoringZip}
+                    onClick={() => restoreZipInputRef.current?.click()}
+                  >
+                    <Upload size={14} />
+                    <span>{restoringZip ? 'Restoring…' : 'Restore Backup (.zip)'}</span>
                   </button>
                 </div>
 

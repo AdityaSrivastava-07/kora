@@ -5,6 +5,19 @@ All notable changes to Kora will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2027-01-01
+
+> Note: `v1.2.0` is the first official GitHub Release published since `v1.0.0` and bundles both the `v1.1.0` Image Studio changes and all `v1.2.0` onboarding, reliability, and portability additions below.
+
+### Added
+- **First-Run Setup Wizard (`server/system.js`, `src/components/SetupWizard.tsx`):** Checks Apple Silicon hardware, unified memory tier, and free disk space (`< 15 GB` warning), detects Ollama / `whisper.cpp` / `mflux` across `$PATH`, `~/.local/bin`, `/opt/homebrew/bin`, and `/usr/local/bin`, streams one-click `gemma4:e4b` pulls with Cancel and model-name regex guard, auto-enables Small Text Encoder + Small VAE Decoder on `<= 18 GB` Macs, and re-opens anytime from **Settings → General → Run Setup Wizard**.
+- **Image Studio Model Cache Manager (`server/imageGen.js`, `SettingsModal.tsx`):** Inspects `HF_HUB_CACHE` / `HF_HOME/hub`, surfaces `*.incomplete` shards, provides `realpathSync`-confined **Clear Incomplete Shards** and per-repo deletion (`409` while generating), adds **Copy Log Path** (`~/.kora/logs/image-studio-last.log`), and introduces the `imageDisableHfXet` (`HF_HUB_DISABLE_XET=1`, default `false`) toggle with an inline Xet-error hint button in `GeneratedImageCard.tsx` / `ChatThread.tsx`.
+- **Opt-In In-App Update Checker (`server/updates.js`, `src/components/UpdateModal.tsx`, `Sidebar.tsx`):** Adds `autoCheckUpdates` (default `false`), 6-hour in-memory TTL caching, strict SemVer comparison against GitHub Releases latest, 5 s timeout, offline-safe degradation, direct `.dmg` / `.zip` / `SHA256SUMS.txt` links, and a copyable `shasum -a 256` verification command.
+- **Portable Backup & Chat Markdown Export (`server/backup.js`):** Adds Obsidian/Notion-ready conversation `.md` export (YAML frontmatter, fenced code blocks, RAG citations, image prompts) and full `.zip` backup/restore (`wal_checkpoint(PASSIVE)` + `VACUUM INTO`, `/usr/bin/ditto` archive, `geminiApiKey` stripped by default unless `includeSecrets: true`, zip-slip and SQLite magic-byte checks, and `.bak-<timestamp>` snapshot before restore).
+
+### Security / Privacy
+- Strict offline default (`autoCheckUpdates: false`), model-name regex validation on Ollama pull, `realpathSync` confinement on HF cache deletions, secrets stripped from backup exports by default, and zip-slip / SQLite magic-byte validation on backup imports.
+
 ## [1.1.0] - 2026-12-21
 
 ### Added

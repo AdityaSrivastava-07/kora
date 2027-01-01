@@ -48,10 +48,10 @@ export function DownloadPage() {
               )}
             </div>
             <ScrollReveal as="h2">
-              Kora v1.1.0 — macOS Apple Silicon (arm64)
+              Kora v1.2.0 — macOS Apple Silicon (arm64)
             </ScrollReveal>
             <p>
-              Native Swift <code>WKWebView</code> desktop wrapper bundling Kora&apos;s production UI, SQLite Hybrid RAG server, offline <strong>Image Studio</strong> (<code>mflux</code>), Live Preview Canvas, MCP v2 client, and offline Voice backend—zero user database or model weights preloaded.
+              Native Swift <code>WKWebView</code> desktop wrapper bundling Kora&apos;s production UI, SQLite Hybrid RAG server, first-run <strong>Setup Wizard</strong>, offline <strong>Image Studio</strong> (<code>mflux</code> + Model Cache Manager), Live Preview Canvas, MCP v2 client, offline Voice backend, opt-in Update Checker, and portable <code>.zip</code> backups—zero user database or model weights preloaded.
             </p>
           </div>
 
@@ -119,9 +119,9 @@ export function DownloadPage() {
       <AnimatedContent distance={60} duration={0.75} ease="power3.out" blur={0} threshold={0.1}>
       <div className="download-source-banner" style={{ marginBottom: '2rem' }}>
         <div>
-          <ScrollReveal as="h3">What&apos;s new in v1.1.0</ScrollReveal>
+          <ScrollReveal as="h3">What&apos;s new in v1.2.0</ScrollReveal>
           <p>
-            Offline Image Studio via <code>mflux</code> v0.25+ (multi-turn editing, Before/After Compare, Images gallery, verified Ollama <code>/api/ps</code> unload), small encoder &amp; decoder defaults ON for 16 GB Macs, directional Light/Dark pulse transition, and upgraded docs.
+            First official GitHub Release since <code>v1.0.0</code> — bundles <strong>Image Studio</strong> from <code>v1.1.0</code> plus the first-run <strong>Setup Wizard</strong>, <strong>Model Cache Manager</strong> &amp; <code>HF_HUB_DISABLE_XET=1</code> stability toggle, opt-in <strong>Update Checker</strong>, and portable <code>.zip</code> backups &amp; Markdown chat export.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -152,7 +152,7 @@ export function DownloadPage() {
           <CodeBlock
             language="bash"
             label="Verify Checksum & Clear Quarantine"
-            code={`shasum -a 256 ~/Downloads/Kora-v1.1.0-arm64.dmg
+            code={`shasum -a 256 ~/Downloads/Kora-v1.2.0-arm64.dmg
 xattr -cr /Applications/Kora.app
 open /Applications/Kora.app`}
           />

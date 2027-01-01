@@ -7,13 +7,13 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-181A1E?style=flat-square&labelColor=0B0C0E" alt="License: MIT" /></a>
     <img src="https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon-181A1E?style=flat-square&labelColor=0B0C0E" alt="Platform: macOS Apple Silicon" />
     <img src="https://img.shields.io/badge/Local%20Engine-Ollama-181A1E?style=flat-square&labelColor=0B0C0E" alt="Local Engine: Ollama" />
-    <a href="https://github.com/AdityaSrivastava-07/kora/releases/latest"><img src="https://img.shields.io/badge/Release-v1.1.0-181A1E?style=flat-square&labelColor=0B0C0E" alt="Release: v1.1.0" /></a>
+    <a href="https://github.com/AdityaSrivastava-07/kora/releases/latest"><img src="https://img.shields.io/badge/Release-v1.2.0-181A1E?style=flat-square&labelColor=0B0C0E" alt="Release: v1.2.0" /></a>
   </p>
 
   <p>
     <a href="https://kora-mac.vercel.app">Website & Docs</a> &middot;
     <a href="https://adityasrivastava-07.github.io/kora/">GitHub Pages Mirror</a> &middot;
-    <a href="https://github.com/AdityaSrivastava-07/kora/releases/latest">Download v1.1.0</a> &middot;
+    <a href="https://github.com/AdityaSrivastava-07/kora/releases/latest">Download v1.2.0</a> &middot;
     <a href="#quick-start">Quick Start</a> &middot;
     <a href="#architecture">Architecture</a>
   </p>
@@ -21,7 +21,7 @@
 
 ---
 
-> **What's New in `v1.1.0` (Dec 21, 2026):** **Image Studio** arrives — 100% offline Apple Silicon image generation & multi-turn editing via `mflux` (`flux2-klein-4b-mflux-q4` default with `--small-text-encoder` & `--small-decoder`), verified Ollama memory unload, inline `PromptBar` controls, Before/After compare slider, sidebar **Images** gallery, directional Light/Dark pulse transition, and an upgraded docs portal. Local M4 16 GB smoke tests at 512×512 Draft (4 steps, small encoder + decoder): **~23 s** generate, **~40 s** edit *(times vary with resolution, cache state, and background apps)*.
+> **What's New in `v1.2.0` (Jan 1, 2027):** First official GitHub Release since `v1.0.0` (bundling `v1.1.0` **Image Studio** + `v1.2.0` **Onboarding, Reliability & Portability**): guided first-run **Setup Wizard** with streaming `gemma4:e4b` pull, **Image Studio Model Cache Manager** + `HF_HUB_DISABLE_XET=1` stability toggle, opt-in **In-App Update Checker** (`autoCheckUpdates: false` default), and **Portable `.zip` Backups** (secrets stripped by default) & **Markdown Chat Export**.
 
 Kora is a native macOS `WKWebView` desktop AI app backed by a local Node.js proxy, `data/kora.db` (SQLite + FTS5 + `sqlite-vec`), and your local Ollama server. All chats, embeddings, documents, image generation, voice dictation, and tool executions run locally on your device with zero API keys or cloud accounts.
 
@@ -76,7 +76,7 @@ flowchart LR
 
 **Prerequisites on your Mac:** [Ollama](https://ollama.com/download) and [Node.js 20+](https://nodejs.org/) (plus optional `brew install whisper-cpp` for offline dictation).
 
-1. Download **`Kora-v1.1.0-arm64.dmg`** (or `.zip`) and **`SHA256SUMS.txt`** from the [Latest Release](https://github.com/AdityaSrivastava-07/kora/releases/latest).
+1. Download **`Kora-v1.2.0-arm64.dmg`** (or `.zip`) and **`SHA256SUMS.txt`** from the [Latest Release](https://github.com/AdityaSrivastava-07/kora/releases/latest).
 2. Verify the download checksum:
    ```bash
    shasum -a 256 -c SHA256SUMS.txt --ignore-missing
@@ -129,6 +129,7 @@ npm run dev
 
 ## Roadmap
 
+- **Shipped (`v1.2.0`):** First-run Setup Wizard, Image Studio Model Cache Manager + `HF_HUB_DISABLE_XET=1` toggle, opt-in In-App Update Checker, and portable `.zip` backups & Markdown chat export
 - **Shipped (`v1.1.0`):** Offline Image Studio (`mflux` MLX generation, multi-turn editing, Before/After compare slider, **Images** gallery, verified Ollama unload, and directional Light/Dark pulse transition)
 - Custom per-workspace MCP preset profiles
 - Optional automated notarized release pipeline

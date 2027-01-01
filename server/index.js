@@ -20,10 +20,24 @@ import {
 import {
   ImageGenError,
   cancelActiveJob,
+  clearHfIncompleteShards,
+  deleteHfCacheRepo,
   getImageStudioStatus,
+  inspectHfImageCache,
   resolveConfinedImagePath,
   runImageGenerationStream,
 } from './imageGen.js';
+import {
+  createFullBackupZip,
+  formatConversationAsMarkdown,
+  slugifyFilename,
+  validateAndRestoreBackupZip,
+} from './backup.js';
+import {
+  inspectSystemDependencies,
+  streamOllamaModelPull,
+} from './system.js';
+import { checkForUpdates } from './updates.js';
 import {
   RagError,
   deleteChatDocument,
@@ -579,6 +593,27 @@ async function handleImageRequest(req, res, urlPath) {
     if (req.method === 'GET' && urlPath === '/api/images/status') {
       const status = await getImageStudioStatus({ dbHandle });
       sendJson(res, 200, status);
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/images/cache') {
+      const cacheInfo = inspectHfImageCache({ dbHandle });
+      sendJson(res, 200, cacheInfo);
+      return;
+    }
+
+    if (req.method === 'DELETE' && urlPath === '/api/images/cache/incomplete') {
+      const result = clearHfIncompleteShards();
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'DELETE' && urlPath.startsWith('/api/images/cache/')) {
+      const repoKey = decodeURIComponent(
+        urlPath.slice('/api/images/cache/'.length)
+      );
+      const result = deleteHfCacheRepo(repoKey);
+      sendJson(res, 200, result);
       return;
     }
 
@@ -1267,6 +1302,118 @@ async function handleVoiceApi(req, res, urlPath) {
   }
 }
 
+async function handleSystemApi(req, res, urlPath) {
+  try {
+    if (req.method === 'GET' && urlPath === '/api/system/dependencies') {
+      const deps = await inspectSystemDependencies({
+        dbHandle,
+        ollamaHost: OLLAMA_HOST,
+        dataDir: DATA_DIR,
+      });
+      sendJson(res, 200, deps);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/system/pull-ollama') {
+      const body = await readJsonBody(req, 64 * 1024);
+      setCorsHeaders(res);
+      await streamOllamaModelPull({
+        req,
+        res,
+        ollamaHost: OLLAMA_HOST,
+        modelName: body?.name || body?.model || 'gemma4:e4b',
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/system/check-update') {
+      const fullUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
+      const force = fullUrl.searchParams.get('force') === '1';
+      const result = await checkForUpdates({ rootDir: ROOT_DIR, force });
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/system/backup/export') {
+      const body = await readJsonBody(req, 64 * 1024).catch(() => ({}));
+      const includeSecrets = Boolean(body?.includeSecrets);
+      const { zipPath, filename, cleanup } = await createFullBackupZip({
+        dbHandle,
+        dataDir: DATA_DIR,
+        includeSecrets,
+      });
+      const stat = fs.statSync(zipPath);
+      setCorsHeaders(res);
+      res.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Content-Length': stat.size,
+      });
+      const stream = fs.createReadStream(zipPath);
+      stream.on('close', cleanup);
+      stream.on('error', () => {
+        cleanup();
+        if (!res.writableEnded) res.end();
+      });
+      res.on('close', cleanup);
+      stream.pipe(res);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/system/backup/import') {
+      const contentType = String(req.headers['content-type'] || '').toLowerCase();
+      let zipBuffer;
+      if (contentType.includes('application/json')) {
+        const body = await readJsonBody(req, 250 * 1024 * 1024);
+        if (!body?.contentBase64 || typeof body.contentBase64 !== 'string') {
+          sendJson(res, 400, { error: 'Missing contentBase64 zip payload.' });
+          return;
+        }
+        zipBuffer = Buffer.from(body.contentBase64, 'base64');
+      } else {
+        zipBuffer = await readBinaryBody(req, 250 * 1024 * 1024);
+      }
+      const result = await validateAndRestoreBackupZip({
+        zipBuffer,
+        dataDir: DATA_DIR,
+        dbHandle,
+      });
+      sendJson(res, 200, result);
+      return;
+    }
+
+    sendJson(res, 404, { error: 'Unknown system endpoint.' });
+  } catch (err) {
+    sendJson(res, 400, {
+      error: err instanceof Error ? err.message : 'System API error.',
+    });
+  }
+}
+
+async function handleConversationsExport(req, res, urlPath) {
+  const match = /^\/api\/conversations\/([^/]+)\/export$/.exec(urlPath);
+  if (!match || req.method !== 'GET') {
+    sendJson(res, 404, { error: 'Conversation export endpoint not found.' });
+    return;
+  }
+  const chatId = decodeURIComponent(match[1]);
+  const chat = dbHandle.getChatById(chatId);
+  if (!chat) {
+    sendJson(res, 404, { error: 'Conversation not found.' });
+    return;
+  }
+  const md = formatConversationAsMarkdown(chat);
+  const buf = Buffer.from(md, 'utf8');
+  const filename = `${slugifyFilename(chat.title)}.md`;
+  setCorsHeaders(res);
+  res.writeHead(200, {
+    'Content-Type': 'text/markdown; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${filename}"`,
+    'Content-Length': buf.length,
+  });
+  res.end(buf);
+}
+
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
 
@@ -1329,6 +1476,16 @@ const server = http.createServer((req, res) => {
 
   if (urlPath.startsWith('/api/training/')) {
     void handleTrainingRequest(req, res, urlPath);
+    return;
+  }
+
+  if (urlPath.startsWith('/api/system/')) {
+    void handleSystemApi(req, res, urlPath);
+    return;
+  }
+
+  if (urlPath.startsWith('/api/conversations/')) {
+    void handleConversationsExport(req, res, urlPath);
     return;
   }
 
